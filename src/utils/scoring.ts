@@ -157,25 +157,50 @@ export function evaluateQuestionAnswer(
     const userPlacements = (rawAnswer && typeof rawAnswer === 'object'
       ? rawAnswer
       : {}) as Record<string, string[]>;
+
+    const applicableItemSet = new Set<string>();
     let totalItems = 0;
     let correctCount = 0;
 
     categories.forEach((cat) => {
       const expectedItems = Array.isArray(cat.items) ? cat.items : [];
       totalItems += expectedItems.length;
-      const placedInCat = Array.isArray(userPlacements[cat.id]) ? userPlacements[cat.id] : [];
       expectedItems.forEach((expItem) => {
-        if (
-          placedInCat.some((it) => it.trim().toLowerCase() === expItem.trim().toLowerCase())
-        ) {
+        const norm = expItem.trim().toLowerCase();
+        if (norm) applicableItemSet.add(norm);
+      });
+    });
+
+    const droppedDistractorSet = new Set<string>();
+    categories.forEach((cat) => {
+      const expectedItems = Array.isArray(cat.items) ? cat.items : [];
+      const placedInCat = Array.isArray(userPlacements[cat.id]) ? userPlacements[cat.id] : [];
+
+      expectedItems.forEach((expItem) => {
+        const expNorm = expItem.trim().toLowerCase();
+        if (expNorm && placedInCat.some((it) => it.trim().toLowerCase() === expNorm)) {
           correctCount++;
+        }
+      });
+
+      placedInCat.forEach((it) => {
+        const norm = it.trim().toLowerCase();
+        if (norm && !applicableItemSet.has(norm)) {
+          droppedDistractorSet.add(norm);
         }
       });
     });
 
-    const isCorrect = totalItems > 0 && correctCount === totalItems;
+    const droppedDistractorCount = droppedDistractorSet.size;
+    const isCorrect =
+      totalItems > 0 && correctCount === totalItems && droppedDistractorCount === 0;
     const pointsEarned =
-      totalItems > 0 ? Math.min(maxPoints, correctCount * POINTS_PER_PART) : 0;
+      totalItems > 0
+        ? Math.max(
+            0,
+            Math.min(maxPoints, (correctCount - droppedDistractorCount) * POINTS_PER_PART)
+          )
+        : 0;
     return { isCorrect, pointsEarned, maxPoints };
   }
 

@@ -632,6 +632,20 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                         </div>
 
                         {(() => {
+                          if (q.type === 'open_ended') {
+                            const suggested =
+                              q.explanationCorrect?.trim() ||
+                              q.explanationIncorrect?.trim() ||
+                              q.explanation?.trim() ||
+                              '';
+                            if (!suggested) return null;
+                            return (
+                              <div className="p-3 bg-white border border-slate-200 rounded-lg text-slate-600 leading-relaxed">
+                                <span className="font-semibold text-slate-800">Suggested Answer: </span>
+                                {suggested}
+                              </div>
+                            );
+                          }
                           const hasSpecificExp =
                             q.explanationCorrect !== undefined ||
                             q.explanationIncorrect !== undefined;

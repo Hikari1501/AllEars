@@ -203,6 +203,8 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
     { left: 'Term 1', right: 'Definition 1' },
     { left: 'Term 2', right: 'Definition 2' },
   ]);
+  const [newQMatchingDistractors, setNewQMatchingDistractors] = useState<string[]>([]);
+  const [newQMatchingDistractorInput, setNewQMatchingDistractorInput] = useState<string>('');
   const [newQImageUrl, setNewQImageUrl] = useState<string>('');
   const [newQTip, setNewQTip] = useState<string>('');
   const [newQTipTimestamps, setNewQTipTimestamps] = useState<number[]>([]);
@@ -216,6 +218,8 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
     { id: 'cat-1', name: 'Category A', items: ['Item 1', 'Item 2'] },
     { id: 'cat-2', name: 'Category B', items: ['Item 3'] },
   ]);
+  const [newQDragDropDistractors, setNewQDragDropDistractors] = useState<string[]>([]);
+  const [newQDragDropDistractorInput, setNewQDragDropDistractorInput] = useState<string>('');
 
   // Difficult word form state
   const [isAddingVocab, setIsAddingVocab] = useState(false);
@@ -915,6 +919,49 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
     });
   };
 
+  const handleAddMatchingDistractor = (rawText?: string) => {
+    const cleaned = (rawText ?? newQMatchingDistractorInput).trim();
+    if (!cleaned) return;
+    const norm = cleaned.toLowerCase();
+    const usedRight = new Set(newQMatchingPairs.map((p) => p.right.trim().toLowerCase()));
+    if (usedRight.has(norm)) {
+      setNewQMatchingDistractorInput('');
+      return;
+    }
+    setNewQMatchingDistractors((prev) =>
+      prev.some((d) => d.trim().toLowerCase() === norm) ? prev : [...prev, cleaned]
+    );
+    setNewQMatchingDistractorInput('');
+  };
+
+  const handleRemoveMatchingDistractor = (idxToRemove: number) => {
+    setNewQMatchingDistractors((prev) => prev.filter((_, idx) => idx !== idxToRemove));
+  };
+
+  const handleAddDragDropDistractor = (rawText?: string) => {
+    const cleaned = (rawText ?? newQDragDropDistractorInput).trim();
+    if (!cleaned) return;
+    const norm = cleaned.toLowerCase();
+    const usedInCats = new Set<string>();
+    newQCategories.forEach((cat) => {
+      (cat.items || []).forEach((it) => {
+        if (it.trim()) usedInCats.add(it.trim().toLowerCase());
+      });
+    });
+    if (usedInCats.has(norm)) {
+      setNewQDragDropDistractorInput('');
+      return;
+    }
+    setNewQDragDropDistractors((prev) =>
+      prev.some((d) => d.trim().toLowerCase() === norm) ? prev : [...prev, cleaned]
+    );
+    setNewQDragDropDistractorInput('');
+  };
+
+  const handleRemoveDragDropDistractor = (idxToRemove: number) => {
+    setNewQDragDropDistractors((prev) => prev.filter((_, idx) => idx !== idxToRemove));
+  };
+
   const handleAddTipTimestamp = () => {
     const raw = newQTipTimestampInput.trim();
     if (!raw) return;
@@ -1085,10 +1132,18 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
     setNewQCorrectAnswers(new Set(['a']));
     setNewQAllowMulti(false);
     setNewQType('multiple_choice');
+    setNewQMatchingPairs([
+      { left: 'Term 1', right: 'Definition 1' },
+      { left: 'Term 2', right: 'Definition 2' },
+    ]);
+    setNewQMatchingDistractors([]);
+    setNewQMatchingDistractorInput('');
     setNewQCategories([
       { id: 'cat-1', name: 'Category A', items: ['Item 1', 'Item 2'] },
       { id: 'cat-2', name: 'Category B', items: ['Item 3'] },
     ]);
+    setNewQDragDropDistractors([]);
+    setNewQDragDropDistractorInput('');
     setIsAddingQuestion(true);
   };
 
@@ -1104,17 +1159,28 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
     setTipTranscriptFeedback(null);
     const hasSpecificExplanations =
       q.explanationCorrect !== undefined || q.explanationIncorrect !== undefined;
-    setNewQExplanationCorrect(
-      hasSpecificExplanations ? (q.explanationCorrect || '') : (q.explanation || '')
-    );
-    setNewQExplanationIncorrect(
-      hasSpecificExplanations ? (q.explanationIncorrect || '') : (q.explanation || '')
-    );
+    if (q.type === 'open_ended') {
+      setNewQExplanationCorrect(
+        q.explanationCorrect || q.explanationIncorrect || q.explanation || ''
+      );
+      setNewQExplanationIncorrect('');
+    } else {
+      setNewQExplanationCorrect(
+        hasSpecificExplanations ? (q.explanationCorrect || '') : (q.explanation || '')
+      );
+      setNewQExplanationIncorrect(
+        hasSpecificExplanations ? (q.explanationIncorrect || '') : (q.explanation || '')
+      );
+    }
     setNewQType(q.type);
     const isGen = q.timestamp == null || q.timestamp < 0;
     setNewQIsGeneral(isGen);
     setNewQTimestamp(q.timestamp ?? 15);
     setNewQTimestampStr(formatSec(q.timestamp));
+    setNewQMatchingDistractors(q.matchingDistractors ? [...q.matchingDistractors] : []);
+    setNewQMatchingDistractorInput('');
+    setNewQDragDropDistractors(q.dragDropDistractors ? [...q.dragDropDistractors] : []);
+    setNewQDragDropDistractorInput('');
 
     if (q.type === 'multiple_choice') {
       if (q.options && q.options.length > 0) {
@@ -1165,6 +1231,7 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
       options: q.options ? q.options.map((opt) => ({ ...opt })) : undefined,
       correctAnswers: q.correctAnswers ? [...q.correctAnswers] : undefined,
       matchingPairs: q.matchingPairs ? q.matchingPairs.map((pair) => ({ ...pair })) : undefined,
+      matchingDistractors: q.matchingDistractors ? [...q.matchingDistractors] : undefined,
       categories: q.categories
         ? q.categories.map((cat, idx) => ({
             ...cat,
@@ -1172,6 +1239,7 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
             items: cat.items ? [...cat.items] : [],
           }))
         : undefined,
+      dragDropDistractors: q.dragDropDistractors ? [...q.dragDropDistractors] : undefined,
       tipTimestamps: q.tipTimestamps ? [...q.tipTimestamps] : undefined,
       points: getQuestionMaxPoints(q),
     };
@@ -1206,10 +1274,18 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
     setNewQOptions(['Option A', 'Option B', 'Option C', 'Option D']);
     setNewQCorrectAnswers(new Set(['a']));
     setNewQAllowMulti(false);
+    setNewQMatchingPairs([
+      { left: 'Term 1', right: 'Definition 1' },
+      { left: 'Term 2', right: 'Definition 2' },
+    ]);
+    setNewQMatchingDistractors([]);
+    setNewQMatchingDistractorInput('');
     setNewQCategories([
       { id: 'cat-1', name: 'Category A', items: ['Item 1', 'Item 2'] },
       { id: 'cat-2', name: 'Category B', items: ['Item 3'] },
     ]);
+    setNewQDragDropDistractors([]);
+    setNewQDragDropDistractorInput('');
   };
 
   const handleSaveQuestion = () => {
@@ -1236,7 +1312,8 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
       tip: newQTip.trim() || undefined,
       tipTimestamps: finalTipTimestamps.length > 0 ? finalTipTimestamps : undefined,
       explanationCorrect: newQExplanationCorrect.trim() || undefined,
-      explanationIncorrect: newQExplanationIncorrect.trim() || undefined,
+      explanationIncorrect:
+        newQType === 'open_ended' ? undefined : newQExplanationIncorrect.trim() || undefined,
       explanation: '',
       points: 10,
     };
@@ -1261,10 +1338,46 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
       questionData.correctAnswer = newQCloseEndedAns.trim();
     } else if (newQType === 'matching') {
       questionData.matchingPairs = newQMatchingPairs;
+      const usedRightNorms = new Set(newQMatchingPairs.map((p) => p.right.trim().toLowerCase()));
+      const rawDistractors = [...newQMatchingDistractors];
+      if (newQMatchingDistractorInput.trim()) {
+        rawDistractors.push(newQMatchingDistractorInput.trim());
+      }
+      const cleanDistractors: string[] = [];
+      rawDistractors.forEach((d) => {
+        const cleaned = d.trim();
+        const norm = cleaned.toLowerCase();
+        if (cleaned && !usedRightNorms.has(norm)) {
+          usedRightNorms.add(norm);
+          cleanDistractors.push(cleaned);
+        }
+      });
+      questionData.matchingDistractors = cleanDistractors.length > 0 ? cleanDistractors : undefined;
     } else if (newQType === 'drag_and_drop') {
-      questionData.categories = newQCategories.filter(
+      const validCats = newQCategories.filter(
         (c) => c.name.trim() && c.items && c.items.length > 0
       );
+      questionData.categories = validCats;
+      const usedItemNorms = new Set<string>();
+      validCats.forEach((cat) => {
+        (cat.items || []).forEach((it) => {
+          if (it.trim()) usedItemNorms.add(it.trim().toLowerCase());
+        });
+      });
+      const rawDistractors = [...newQDragDropDistractors];
+      if (newQDragDropDistractorInput.trim()) {
+        rawDistractors.push(newQDragDropDistractorInput.trim());
+      }
+      const cleanDistractors: string[] = [];
+      rawDistractors.forEach((d) => {
+        const cleaned = d.trim();
+        const norm = cleaned.toLowerCase();
+        if (cleaned && !usedItemNorms.has(norm)) {
+          usedItemNorms.add(norm);
+          cleanDistractors.push(cleaned);
+        }
+      });
+      questionData.dragDropDistractors = cleanDistractors.length > 0 ? cleanDistractors : undefined;
     }
 
     questionData.points = getQuestionMaxPoints(questionData);
@@ -2302,9 +2415,11 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
                           allowMultipleAnswers: newQAllowMulti,
                           correctAnswers: Array.from(newQCorrectAnswers),
                           matchingPairs: newQMatchingPairs,
+                          matchingDistractors: newQMatchingDistractors,
                           categories: newQCategories.filter(
                             (c) => c.name.trim() && c.items && c.items.length > 0
                           ),
+                          dragDropDistractors: newQDragDropDistractors,
                         });
                         return (
                           <span
@@ -2785,6 +2900,64 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
                           </div>
                         ))}
                       </div>
+
+                      {/* Optional Redundant Distractors for Matching Pairs */}
+                      <div className="p-3 bg-rose-50/50 border border-rose-200 rounded-xl space-y-2">
+                        <div className="flex items-center justify-between flex-wrap gap-1">
+                          <div>
+                            <div className="font-bold text-rose-950 text-xs">
+                              Redundant Distractor Options (Optional — Right Column)
+                            </div>
+                            <div className="text-[11px] text-rose-800/80">
+                              Extra right-side options that do not match any prompt. Max points ({newQMatchingPairs.length * 10} pts) scale only with the {newQMatchingPairs.length} actual pairs.
+                            </div>
+                          </div>
+                        </div>
+
+                        {newQMatchingDistractors.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {newQMatchingDistractors.map((dist, dIdx) => (
+                              <span
+                                key={dIdx}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-rose-300 text-rose-950 font-medium text-xs shadow-2xs"
+                              >
+                                <span>{dist}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveMatchingDistractor(dIdx)}
+                                  className="text-rose-400 hover:text-rose-700 transition-colors cursor-pointer"
+                                  title="Remove distractor"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={newQMatchingDistractorInput}
+                            onChange={(e) => setNewQMatchingDistractorInput(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleAddMatchingDistractor();
+                              }
+                            }}
+                            placeholder="Type a distractor option for the right column and press Enter..."
+                            className="flex-1 p-2 bg-white border border-rose-200 rounded-lg text-xs focus:ring-1 focus:ring-rose-500 focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleAddMatchingDistractor()}
+                            className="px-3 py-2 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-semibold text-[11px] cursor-pointer transition-colors shrink-0"
+                          >
+                            + Add Distractor
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   )}
 
@@ -2912,8 +3085,64 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
                         </table>
                       </div>
 
+                      {/* Optional Redundant Distractors for Drag and Drop */}
+                      <div className="p-3 bg-rose-50/50 border border-rose-200 rounded-xl space-y-2">
+                        <div>
+                          <div className="font-bold text-rose-950 text-xs">
+                            Redundant Distractor Items (Optional — Do Not Drop)
+                          </div>
+                          <div className="text-[11px] text-rose-800/80">
+                            Extra items mixed into the tray that shouldn&apos;t be dropped into any category. Dropping a distractor deducts 10 pts (min 0 pts). Max points scale only with applicable category items.
+                          </div>
+                        </div>
+
+                        {newQDragDropDistractors.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {newQDragDropDistractors.map((dist, dIdx) => (
+                              <span
+                                key={dIdx}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-rose-300 text-rose-950 font-medium text-xs shadow-2xs"
+                              >
+                                <span>{dist}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveDragDropDistractor(dIdx)}
+                                  className="text-rose-400 hover:text-rose-700 transition-colors cursor-pointer"
+                                  title="Remove distractor"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={newQDragDropDistractorInput}
+                            onChange={(e) => setNewQDragDropDistractorInput(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleAddDragDropDistractor();
+                              }
+                            }}
+                            placeholder="Type a distractor item (should stay in tray) and press Enter..."
+                            className="flex-1 p-2 bg-white border border-rose-200 rounded-lg text-xs focus:ring-1 focus:ring-rose-500 focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleAddDragDropDistractor()}
+                            className="px-3 py-2 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-semibold text-[11px] cursor-pointer transition-colors shrink-0"
+                          >
+                            + Add Distractor
+                          </button>
+                        </div>
+                      </div>
+
                       {/* Visual Table Preview */}
-                      <div className="pt-2">
+                      <div className="pt-2 space-y-2">
                         <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
                           Student Target Table Preview:
                         </div>
@@ -2936,40 +3165,71 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
                             </div>
                           ))}
                         </div>
+                        {newQDragDropDistractors.length > 0 && (
+                          <div className="p-2.5 bg-rose-50/70 border border-dashed border-rose-300 rounded-xl flex items-center flex-wrap gap-1.5">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-rose-800 mr-1">
+                              Distractors (Do Not Drop):
+                            </span>
+                            {newQDragDropDistractors.map((dist, dIdx) => (
+                              <span
+                                key={dIdx}
+                                className="px-2 py-0.5 bg-white text-rose-900 rounded text-[10px] border border-rose-200"
+                              >
+                                {dist}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}
 
-                  {/* Optional Dual Explanations (When Right vs When Wrong) */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-1">
-                    <div className="space-y-1 p-3 rounded-xl bg-emerald-50/50 border border-emerald-200">
-                      <label className="text-emerald-900 font-semibold flex items-center gap-1.5">
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>Explanation When Right (Optional)</span>
+                  {/* Feedback / Explanations (Single Suggested Answer for Open Reflection, Dual for Graded) */}
+                  {newQType === 'open_ended' ? (
+                    <div className="space-y-1 p-3 rounded-xl bg-indigo-50/50 border border-indigo-200 text-xs pt-2.5">
+                      <label className="text-indigo-950 font-semibold flex items-center gap-1.5">
+                        <BookOpen className="w-3.5 h-3.5 text-indigo-600" />
+                        <span>Suggested Answer (Optional)</span>
                       </label>
                       <textarea
-                        rows={2}
+                        rows={3}
                         value={newQExplanationCorrect}
                         onChange={(e) => setNewQExplanationCorrect(e.target.value)}
-                        placeholder="Shown when student gets the right answer..."
-                        className="w-full p-2 bg-white border border-emerald-200 rounded-lg text-xs focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                        placeholder="Provide a suggested answer or key reflection points for students..."
+                        className="w-full p-2 bg-white border border-indigo-200 rounded-lg text-xs focus:ring-1 focus:ring-indigo-500 focus:outline-none"
                       />
                     </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-1">
+                      <div className="space-y-1 p-3 rounded-xl bg-emerald-50/50 border border-emerald-200">
+                        <label className="text-emerald-900 font-semibold flex items-center gap-1.5">
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>Explanation When Right (Optional)</span>
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={newQExplanationCorrect}
+                          onChange={(e) => setNewQExplanationCorrect(e.target.value)}
+                          placeholder="Shown when student gets the right answer..."
+                          className="w-full p-2 bg-white border border-emerald-200 rounded-lg text-xs focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                        />
+                      </div>
 
-                    <div className="space-y-1 p-3 rounded-xl bg-rose-50/50 border border-rose-200">
-                      <label className="text-rose-900 font-semibold flex items-center gap-1.5">
-                        <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
-                        <span>Explanation When Wrong (Optional)</span>
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={newQExplanationIncorrect}
-                        onChange={(e) => setNewQExplanationIncorrect(e.target.value)}
-                        placeholder="Shown when student gets the wrong answer..."
-                        className="w-full p-2 bg-white border border-rose-200 rounded-lg text-xs focus:ring-1 focus:ring-rose-500 focus:outline-none"
-                      />
+                      <div className="space-y-1 p-3 rounded-xl bg-rose-50/50 border border-rose-200">
+                        <label className="text-rose-900 font-semibold flex items-center gap-1.5">
+                          <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
+                          <span>Explanation When Wrong (Optional)</span>
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={newQExplanationIncorrect}
+                          onChange={(e) => setNewQExplanationIncorrect(e.target.value)}
+                          placeholder="Shown when student gets the wrong answer..."
+                          className="w-full p-2 bg-white border border-rose-200 rounded-lg text-xs focus:ring-1 focus:ring-rose-500 focus:outline-none"
+                        />
+                      </div>
                     </div>
-                  </div>
+                  )}
 
                   <div className="flex items-center gap-2 pt-1">
                     <button
@@ -3155,43 +3415,89 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
                           </div>
                         )}
 
+                        {/* Matching Pairs & Distractors Preview */}
+                        {q.type === 'matching' && q.matchingPairs && q.matchingPairs.length > 0 && (
+                          <div className="space-y-1.5 pt-1">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                              {q.matchingPairs.map((pair, pIdx) => (
+                                <div key={pIdx} className="px-2 py-1 rounded-lg bg-amber-50/70 border border-amber-200 text-[11px] flex items-center justify-between gap-1.5">
+                                  <span className="font-semibold text-slate-800 truncate">{pair.left}</span>
+                                  <span className="text-amber-600 font-bold shrink-0">➔</span>
+                                  <span className="text-slate-700 truncate">{pair.right}</span>
+                                </div>
+                              ))}
+                            </div>
+                            {q.matchingDistractors && q.matchingDistractors.length > 0 && (
+                              <div className="flex items-center flex-wrap gap-1 text-[10px]">
+                                <span className="font-bold text-rose-700">Distractors:</span>
+                                {q.matchingDistractors.map((d, dIdx) => (
+                                  <span key={dIdx} className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-900 border border-rose-200">
+                                    {d}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
                         {/* Drag and Drop Categories & Items Preview */}
                         {q.type === 'drag_and_drop' && q.categories && q.categories.length > 0 && (
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
-                            {q.categories.map((cat, cIdx) => (
-                              <div key={cIdx} className="p-2 rounded-lg bg-indigo-50/70 border border-indigo-200 text-[11px] space-y-1">
-                                <div className="font-bold text-indigo-900 flex items-center justify-between">
-                                  <span>{cat.name}</span>
-                                  <span className="text-[10px] text-indigo-600 font-mono font-normal">{(cat.items || []).length} items</span>
+                          <div className="space-y-1.5 pt-1">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                              {q.categories.map((cat, cIdx) => (
+                                <div key={cIdx} className="p-2 rounded-lg bg-indigo-50/70 border border-indigo-200 text-[11px] space-y-1">
+                                  <div className="font-bold text-indigo-900 flex items-center justify-between">
+                                    <span>{cat.name}</span>
+                                    <span className="text-[10px] text-indigo-600 font-mono font-normal">{(cat.items || []).length} items</span>
+                                  </div>
+                                  <div className="flex flex-wrap gap-1">
+                                    {(cat.items || []).map((it, iIdx) => (
+                                      <span key={iIdx} className="px-1.5 py-0.5 rounded bg-white text-indigo-950 border border-indigo-100 text-[10px] shadow-2xs">
+                                        {it}
+                                      </span>
+                                    ))}
+                                  </div>
                                 </div>
-                                <div className="flex flex-wrap gap-1">
-                                  {(cat.items || []).map((it, iIdx) => (
-                                    <span key={iIdx} className="px-1.5 py-0.5 rounded bg-white text-indigo-950 border border-indigo-100 text-[10px] shadow-2xs">
-                                      {it}
-                                    </span>
-                                  ))}
-                                </div>
+                              ))}
+                            </div>
+                            {q.dragDropDistractors && q.dragDropDistractors.length > 0 && (
+                              <div className="flex items-center flex-wrap gap-1 text-[10px]">
+                                <span className="font-bold text-rose-700">Distractors (do not drop):</span>
+                                {q.dragDropDistractors.map((d, dIdx) => (
+                                  <span key={dIdx} className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-900 border border-rose-200">
+                                    {d}
+                                  </span>
+                                ))}
                               </div>
-                            ))}
+                            )}
                           </div>
                         )}
 
                         {(q.explanationCorrect || q.explanationIncorrect || q.explanation) && (
-                          <div className="space-y-1 text-[11px] pt-0.5">
-                            {q.explanationCorrect && (
-                              <div className="text-emerald-800 bg-emerald-50/60 px-2 py-1 rounded border border-emerald-200">
-                                <span className="font-bold">If Right:</span> {q.explanationCorrect}
+                          q.type === 'open_ended' ? (
+                            <div className="text-[11px] pt-0.5">
+                              <div className="text-indigo-900 bg-indigo-50/70 px-2.5 py-1.5 rounded border border-indigo-200">
+                                <span className="font-bold">Suggested Answer:</span>{' '}
+                                {q.explanationCorrect || q.explanationIncorrect || q.explanation}
                               </div>
-                            )}
-                            {q.explanationIncorrect && (
-                              <div className="text-rose-800 bg-rose-50/60 px-2 py-1 rounded border border-rose-200">
-                                <span className="font-bold">If Wrong:</span> {q.explanationIncorrect}
-                              </div>
-                            )}
-                            {!q.explanationCorrect && !q.explanationIncorrect && q.explanation && (
-                              <div className="text-slate-500 italic">{q.explanation}</div>
-                            )}
-                          </div>
+                            </div>
+                          ) : (
+                            <div className="space-y-1 text-[11px] pt-0.5">
+                              {q.explanationCorrect && (
+                                <div className="text-emerald-800 bg-emerald-50/60 px-2 py-1 rounded border border-emerald-200">
+                                  <span className="font-bold">If Right:</span> {q.explanationCorrect}
+                                </div>
+                              )}
+                              {q.explanationIncorrect && (
+                                <div className="text-rose-800 bg-rose-50/60 px-2 py-1 rounded border border-rose-200">
+                                  <span className="font-bold">If Wrong:</span> {q.explanationIncorrect}
+                                </div>
+                              )}
+                              {!q.explanationCorrect && !q.explanationIncorrect && q.explanation && (
+                                <div className="text-slate-500 italic">{q.explanation}</div>
+                              )}
+                            </div>
+                          )
                         )}
                       </div>
 

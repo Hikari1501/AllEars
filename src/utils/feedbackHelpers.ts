@@ -260,8 +260,18 @@ export function getQuestionFeedbackStatus(
   if (question.type === 'drag_and_drop' && question.categories) {
     const categories = question.categories;
     const userPlacements = (answer.answer as Record<string, string[]>) || {};
+    const applicableItemSet = new Set<string>();
+    categories.forEach((cat) => {
+      (cat.items || []).forEach((it) => {
+        const norm = it.trim().toLowerCase();
+        if (norm) applicableItemSet.add(norm);
+      });
+    });
+
     let totalItems = 0;
     let correctCount = 0;
+    const droppedDistractorSet = new Set<string>();
+
     categories.forEach((cat) => {
       const expectedItems = cat.items || [];
       totalItems += expectedItems.length;
@@ -271,8 +281,14 @@ export function getQuestionFeedbackStatus(
           correctCount++;
         }
       });
+      placedInCat.forEach((it) => {
+        const norm = it.trim().toLowerCase();
+        if (norm && !applicableItemSet.has(norm)) {
+          droppedDistractorSet.add(norm);
+        }
+      });
     });
-    return getPartialStatusFromCounts(correctCount, totalItems);
+    return getPartialStatusFromCounts(correctCount, totalItems, droppedDistractorSet.size > 0);
   }
 
   return { statusLevel: 'needs_review', statusLabel: 'Needs Review' };

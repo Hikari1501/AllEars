@@ -15,6 +15,7 @@ import {
 interface DragAndDropCanvasProps {
   questionId: string;
   categories: DragDropCategory[];
+  distractors?: string[];
   currentPlacements: Record<string, string[]>; // categoryId -> array of item strings
   onPlacementsChange: (placements: Record<string, string[]>) => void;
   onSubmit: (placements: Record<string, string[]>) => void;
@@ -29,6 +30,7 @@ interface DragAndDropCanvasProps {
 export const DragAndDropCanvas: React.FC<DragAndDropCanvasProps> = ({
   questionId,
   categories,
+  distractors = [],
   currentPlacements,
   onPlacementsChange,
   onSubmit,
@@ -47,26 +49,69 @@ export const DragAndDropCanvas: React.FC<DragAndDropCanvasProps> = ({
   // Currently selected item for click-to-move accessibility
   const [selectedItem, setSelectedItem] = useState<{ text: string; fromCatId: string | null } | null>(null);
 
-  // Collect all unique items and shuffle them in a fixed randomized order per questionId
+  const validDistractors = useMemo(() => {
+    const seen = new Set<string>();
+    categories.forEach((cat) => {
+      (cat.items || []).forEach((it) => {
+        const norm = it.trim().toLowerCase();
+        if (norm) seen.add(norm);
+      });
+    });
+    const list: string[] = [];
+    (distractors || []).forEach((d) => {
+      const cleaned = d.trim();
+      const norm = cleaned.toLowerCase();
+      if (cleaned && !seen.has(norm)) {
+        seen.add(norm);
+        list.push(cleaned);
+      }
+    });
+    return list;
+  }, [categories, distractors]);
+
+  const hasDistractors = validDistractors.length > 0;
+
+  // Collect all unique items (applicable + distractors) and shuffle them in a fixed randomized order per questionId
   const allItems = useMemo(() => {
     const list: string[] = [];
+    const seenNorms = new Set<string>();
     categories.forEach((cat) => {
       (cat.items || []).forEach((item) => {
-        if (item.trim() && !list.includes(item.trim())) {
-          list.push(item.trim());
+        const cleaned = item.trim();
+        const norm = cleaned.toLowerCase();
+        if (cleaned && !seenNorms.has(norm)) {
+          seenNorms.add(norm);
+          list.push(cleaned);
         }
       });
     });
+    validDistractors.forEach((d) => {
+      const norm = d.toLowerCase();
+      if (!seenNorms.has(norm)) {
+        seenNorms.add(norm);
+        list.push(d);
+      }
+    });
 
-    // Deterministic pseudo-random shuffle based on questionId so it stays stable across re-renders
-    const seed = questionId.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
+    // Deterministic pseudo-random shuffle based on questionId and item count
+    const seed =
+      questionId.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0) +
+      validDistractors.length * 17;
     const shuffled = [...list];
     for (let i = shuffled.length - 1; i > 0; i--) {
       const j = (seed * (i + 1) * 31) % (i + 1);
       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
     }
     return shuffled;
-  }, [questionId, categories]);
+  }, [questionId, categories, validDistractors]);
+
+  // Total count of applicable items that belong in categories (excluding distractors)
+  const applicableItemCount = useMemo(() => {
+    return categories.reduce(
+      (sum, cat) => sum + (Array.isArray(cat.items) ? cat.items.filter((it) => it.trim()).length : 0),
+      0
+    );
+  }, [categories]);
 
   // Set of all items currently placed in any category
   const placedItemsSet = useMemo(() => {
@@ -82,7 +127,6 @@ export const DragAndDropCanvas: React.FC<DragAndDropCanvasProps> = ({
     return allItems.filter((item) => !placedItemsSet.has(item.toLowerCase()));
   }, [allItems, placedItemsSet]);
 
-  const totalItemCount = allItems.length;
   const placedItemCount = placedItemsSet.size;
 
   // Move an item to a target category (or back to unassigned tray if targetCatId is null)
@@ -192,7 +236,24 @@ export const DragAndDropCanvas: React.FC<DragAndDropCanvasProps> = ({
     return count;
   }, [categories, currentPlacements, itemToExpectedCategoryMap]);
 
-  const allItemsCorrect = totalItemCount > 0 && correctPlacedCount === totalItemCount;
+  const droppedDistractorCount = useMemo(() => {
+    const dropped = new Set<string>();
+    categories.forEach((cat) => {
+      const placed = currentPlacements[cat.id] || [];
+      placed.forEach((itemText) => {
+        const norm = itemText.trim().toLowerCase();
+        if (norm && !itemToExpectedCategoryMap.has(norm)) {
+          dropped.add(norm);
+        }
+      });
+    });
+    return dropped.size;
+  }, [categories, currentPlacements, itemToExpectedCategoryMap]);
+
+  const allItemsCorrect =
+    applicableItemCount > 0 &&
+    correctPlacedCount === applicableItemCount &&
+    droppedDistractorCount === 0;
 
   return (
     <div className="space-y-4">
@@ -211,10 +272,15 @@ export const DragAndDropCanvas: React.FC<DragAndDropCanvasProps> = ({
             : 'bg-slate-50 border-dashed border-slate-200'
         }`}
       >
-        <div className="flex items-center justify-between gap-2 mb-2">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+        <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 flex-wrap">
             <Layers className="w-3.5 h-3.5 text-amber-600" />
-            <span>Available Items Tray ({unassignedItems.length} unassigned)</span>
+            <span>Available Items Tray ({unassignedItems.length} in tray)</span>
+            {hasDistractors && (
+              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-semibold">
+                Includes distractors (leave in tray)
+              </span>
+            )}
           </div>
           {!disabled && placedItemCount > 0 && (
             <button
@@ -257,8 +323,16 @@ export const DragAndDropCanvas: React.FC<DragAndDropCanvasProps> = ({
           </div>
         ) : (
           <div className="text-center py-2 text-xs text-slate-500 flex items-center justify-center gap-1.5 font-medium">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-            <span>All items have been categorized into the table below!</span>
+            {hasDistractors ? (
+              <span>
+                All items were placed — remember to leave extra distractor items in this tray!
+              </span>
+            ) : (
+              <>
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                <span>All items have been categorized into the table below!</span>
+              </>
+            )}
           </div>
         )}
 
@@ -283,7 +357,9 @@ export const DragAndDropCanvas: React.FC<DragAndDropCanvasProps> = ({
         <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-500">
           <span>Categories Table (Drop Zones)</span>
           <span className="font-mono text-slate-600">
-            {placedItemCount} of {totalItemCount} Items Placed
+            {hasDistractors
+              ? `${placedItemCount} Placed (${applicableItemCount} Applicable)`
+              : `${placedItemCount} of ${applicableItemCount} Items Placed`}
           </span>
         </div>
 
@@ -365,8 +441,12 @@ export const DragAndDropCanvas: React.FC<DragAndDropCanvasProps> = ({
                             ) : (
                               <span className="inline-flex items-center gap-1 text-[10px] text-rose-700 font-bold">
                                 <X className="w-3.5 h-3.5 text-rose-600 stroke-[3] shrink-0" />
-                                {showAnswerKeyHints && expectedCat && (
-                                  <span className="font-normal opacity-80">➔ {expectedCat.name}</span>
+                                {showAnswerKeyHints && (
+                                  expectedCat ? (
+                                    <span className="font-normal opacity-80">➔ {expectedCat.name}</span>
+                                  ) : (
+                                    <span className="font-normal opacity-80">(Distractor · do not drop)</span>
+                                  )
                                 )}
                               </span>
                             )
@@ -413,9 +493,13 @@ export const DragAndDropCanvas: React.FC<DragAndDropCanvasProps> = ({
       {(!isAnswered || !disabled) && (
         <div className="flex items-center justify-between gap-3 pt-2">
           <div className="text-xs text-slate-500">
-            {placedItemCount < totalItemCount ? (
+            {hasDistractors ? (
               <span>
-                Place remaining <strong className="text-amber-800">{totalItemCount - placedItemCount} items</strong> or submit now.
+                Drag only applicable items into categories; leave distractors in the tray.
+              </span>
+            ) : placedItemCount < applicableItemCount ? (
+              <span>
+                Place remaining <strong className="text-amber-800">{applicableItemCount - placedItemCount} items</strong> or submit now.
               </span>
             ) : (
               <span className="text-emerald-700 font-semibold flex items-center gap-1">
@@ -445,7 +529,7 @@ export const DragAndDropCanvas: React.FC<DragAndDropCanvasProps> = ({
               : 'bg-amber-50 border-amber-300 text-amber-950'
           }`}
         >
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between flex-wrap gap-2">
             <div
               className={`font-bold flex items-center gap-1.5 ${
                 allItemsCorrect ? 'text-emerald-900' : 'text-amber-900'
@@ -457,7 +541,10 @@ export const DragAndDropCanvas: React.FC<DragAndDropCanvasProps> = ({
                 }`}
               />
               <span>
-                Categorization Check ({correctPlacedCount}/{totalItemCount} right)
+                Categorization Check ({correctPlacedCount}/{applicableItemCount} right
+                {droppedDistractorCount > 0
+                  ? ` · ${droppedDistractorCount} distractor${droppedDistractorCount > 1 ? 's' : ''} dropped (-${droppedDistractorCount * 10} pts)`
+                  : ''})
               </span>
             </div>
             <div
@@ -472,8 +559,8 @@ export const DragAndDropCanvas: React.FC<DragAndDropCanvasProps> = ({
           </div>
 
           <div className="text-[11px] text-slate-700 leading-relaxed">
-            Green chips are in the right category; red chips need moving.
-            {showAnswerKeyHints ? ' Expected categories are shown on incorrect chips.' : ''}
+            Green chips are in the right category; red chips need moving{hasDistractors ? ' or are distractors that belong in the tray' : ''}.
+            {showAnswerKeyHints ? ' Hints are shown on incorrect chips.' : ''}
           </div>
         </div>
       )}

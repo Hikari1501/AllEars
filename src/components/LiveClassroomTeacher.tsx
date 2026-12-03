@@ -638,10 +638,18 @@ export const LiveClassroomTeacher: React.FC<LiveClassroomTeacherProps> = ({
                             {session?.revealedKeyQuestionIds?.includes(q.id) && (
                               <span
                                 className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-[9px]"
-                                title="Answer key is visible to students"
+                                title={
+                                  q.type === 'open_ended'
+                                    ? 'Feedback / suggested answer sent to students'
+                                    : 'Answer key is visible to students'
+                                }
                               >
-                                <KeyRound className="w-2.5 h-2.5" />
-                                <span>Key Shown</span>
+                                {q.type === 'open_ended' ? (
+                                  <Send className="w-2.5 h-2.5" />
+                                ) : (
+                                  <KeyRound className="w-2.5 h-2.5" />
+                                )}
+                                <span>{q.type === 'open_ended' ? 'Feedback Sent' : 'Key Shown'}</span>
                               </span>
                             )}
                             {isActive && (
@@ -665,13 +673,21 @@ export const LiveClassroomTeacher: React.FC<LiveClassroomTeacherProps> = ({
                             {q.type.replace('_', ' ')}
                             {q.options ? ` (${q.options.length} options)` : ''}
                           </span>
-                          <span className="font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 truncate max-w-[170px]">
-                            Key: {q.type === 'multiple_choice'
-                              ? `Option ${(q.correctAnswer || (q.correctAnswers ? q.correctAnswers.join(', ') : 'a')).toUpperCase()}`
-                              : q.type === 'true_false'
-                              ? String(q.correctAnswer || 'true').toUpperCase()
-                              : q.correctAnswer || 'Answer key'}
-                          </span>
+                          {q.type === 'open_ended' ? (
+                            <span className="font-semibold text-indigo-800 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200 truncate max-w-[170px]">
+                              {(q.explanationCorrect || q.explanationIncorrect || q.explanation)?.trim()
+                                ? 'Has Suggested Answer'
+                                : 'Open Reflection'}
+                            </span>
+                          ) : (
+                            <span className="font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 truncate max-w-[170px]">
+                              Key: {q.type === 'multiple_choice'
+                                ? `Option ${(q.correctAnswer || (q.correctAnswers ? q.correctAnswers.join(', ') : 'a')).toUpperCase()}`
+                                : q.type === 'true_false'
+                                ? String(q.correctAnswer || 'true').toUpperCase()
+                                : q.correctAnswer || 'Answer key'}
+                            </span>
+                          )}
                         </div>
                       </div>
                     );
@@ -782,8 +798,9 @@ export const LiveClassroomTeacher: React.FC<LiveClassroomTeacherProps> = ({
                           )
                         )}
 
-                        {inspectingQuestion.type !== 'open_ended' && (() => {
-                          const isKeyShown = Boolean(
+                        {(() => {
+                          const isOpenEnded = inspectingQuestion.type === 'open_ended';
+                          const isRevealed = Boolean(
                             session?.revealedKeyQuestionIds?.includes(inspectingQuestion.id)
                           );
                           return (
@@ -791,18 +808,34 @@ export const LiveClassroomTeacher: React.FC<LiveClassroomTeacherProps> = ({
                               type="button"
                               onClick={() => handleToggleShowKey(inspectingQuestion.id)}
                               className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-xs flex items-center gap-1.5 border ${
-                                isKeyShown
+                                isRevealed
                                   ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700'
                                   : 'bg-amber-500 hover:bg-amber-400 text-slate-950 border-amber-500'
                               }`}
                               title={
-                                isKeyShown
+                                isOpenEnded
+                                  ? isRevealed
+                                    ? 'Feedback is currently visible to all students (click to hide)'
+                                    : 'Send feedback / suggested answer for this open reflection to all students'
+                                  : isRevealed
                                   ? 'Key is currently visible to students (click to hide)'
                                   : 'Show the answer key for this question to all students'
                               }
                             >
-                              <KeyRound className="w-3.5 h-3.5" />
-                              <span>{isKeyShown ? 'Key Shown (Hide)' : 'Show Key'}</span>
+                              {isOpenEnded ? (
+                                <Send className="w-3.5 h-3.5" />
+                              ) : (
+                                <KeyRound className="w-3.5 h-3.5" />
+                              )}
+                              <span>
+                                {isOpenEnded
+                                  ? isRevealed
+                                    ? 'Feedback Sent (Hide)'
+                                    : 'Send Feedback'
+                                  : isRevealed
+                                  ? 'Key Shown (Hide)'
+                                  : 'Show Key'}
+                              </span>
                             </button>
                           );
                         })()}
@@ -1004,35 +1037,49 @@ export const LiveClassroomTeacher: React.FC<LiveClassroomTeacherProps> = ({
                       </div>
                     )}
 
-                    {/* Explanations for teacher reference */}
+                    {/* Explanations / Suggested Answer for teacher reference */}
                     {(inspectingQuestion.explanationCorrect ||
                       inspectingQuestion.explanationIncorrect ||
                       inspectingQuestion.explanation) && (
-                      <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs space-y-1.5">
-                        <div className="font-bold text-slate-600 uppercase text-[10px] flex items-center gap-1.5">
-                          <BookOpen className="w-3.5 h-3.5 text-slate-500" />
-                          <span>Teacher Explanations & Learning Notes:</span>
+                      inspectingQuestion.type === 'open_ended' ? (
+                        <div className="p-3 bg-indigo-50/70 border border-indigo-200 rounded-xl text-xs space-y-1">
+                          <div className="font-bold text-indigo-900 uppercase text-[10px] flex items-center gap-1.5">
+                            <BookOpen className="w-3.5 h-3.5 text-indigo-600" />
+                            <span>Suggested Answer:</span>
+                          </div>
+                          <p className="text-indigo-950 leading-relaxed font-normal whitespace-pre-line">
+                            {inspectingQuestion.explanationCorrect ||
+                              inspectingQuestion.explanationIncorrect ||
+                              inspectingQuestion.explanation}
+                          </p>
                         </div>
-                        {inspectingQuestion.explanationCorrect && (
-                          <div className="text-emerald-900 bg-emerald-50/70 border border-emerald-200 rounded-lg p-2 leading-relaxed">
-                            <span className="font-bold">If Right: </span>
-                            {inspectingQuestion.explanationCorrect}
+                      ) : (
+                        <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs space-y-1.5">
+                          <div className="font-bold text-slate-600 uppercase text-[10px] flex items-center gap-1.5">
+                            <BookOpen className="w-3.5 h-3.5 text-slate-500" />
+                            <span>Teacher Explanations & Learning Notes:</span>
                           </div>
-                        )}
-                        {inspectingQuestion.explanationIncorrect && (
-                          <div className="text-rose-900 bg-rose-50/70 border border-rose-200 rounded-lg p-2 leading-relaxed">
-                            <span className="font-bold">If Wrong: </span>
-                            {inspectingQuestion.explanationIncorrect}
-                          </div>
-                        )}
-                        {!inspectingQuestion.explanationCorrect &&
-                          !inspectingQuestion.explanationIncorrect &&
-                          inspectingQuestion.explanation && (
-                            <p className="text-slate-800 leading-relaxed font-normal">
-                              {inspectingQuestion.explanation}
-                            </p>
+                          {inspectingQuestion.explanationCorrect && (
+                            <div className="text-emerald-900 bg-emerald-50/70 border border-emerald-200 rounded-lg p-2 leading-relaxed">
+                              <span className="font-bold">If Right: </span>
+                              {inspectingQuestion.explanationCorrect}
+                            </div>
                           )}
-                      </div>
+                          {inspectingQuestion.explanationIncorrect && (
+                            <div className="text-rose-900 bg-rose-50/70 border border-rose-200 rounded-lg p-2 leading-relaxed">
+                              <span className="font-bold">If Wrong: </span>
+                              {inspectingQuestion.explanationIncorrect}
+                            </div>
+                          )}
+                          {!inspectingQuestion.explanationCorrect &&
+                            !inspectingQuestion.explanationIncorrect &&
+                            inspectingQuestion.explanation && (
+                              <p className="text-slate-800 leading-relaxed font-normal">
+                                {inspectingQuestion.explanation}
+                              </p>
+                            )}
+                        </div>
+                      )
                     )}
                   </div>
 
@@ -1129,21 +1176,38 @@ export const LiveClassroomTeacher: React.FC<LiveClassroomTeacherProps> = ({
                                       if (isSpotlighted) {
                                         updateServerState({ activeStudentResponse: null });
                                       } else {
-                                        const hasSpecificExp =
-                                          inspectingQuestion.explanationCorrect !== undefined ||
-                                          inspectingQuestion.explanationIncorrect !== undefined;
-                                        const resolvedExplanation = record.isCorrect
-                                          ? (inspectingQuestion.explanationCorrect ||
-                                              (!hasSpecificExp ? inspectingQuestion.explanation : ''))
-                                          : (inspectingQuestion.explanationIncorrect ||
-                                              (!hasSpecificExp ? inspectingQuestion.explanation : ''));
+                                        let resolvedExplanation: string | undefined;
+                                        if (inspectingQuestion.type === 'open_ended') {
+                                          const isFeedbackSent = Boolean(
+                                            session?.revealedKeyQuestionIds?.includes(inspectingQuestion.id)
+                                          );
+                                          if (isFeedbackSent) {
+                                            resolvedExplanation =
+                                              inspectingQuestion.explanationCorrect ||
+                                              inspectingQuestion.explanationIncorrect ||
+                                              inspectingQuestion.explanation ||
+                                              undefined;
+                                          }
+                                        } else {
+                                          const hasSpecificExp =
+                                            inspectingQuestion.explanationCorrect !== undefined ||
+                                            inspectingQuestion.explanationIncorrect !== undefined;
+                                          resolvedExplanation = record.isCorrect
+                                            ? (inspectingQuestion.explanationCorrect ||
+                                                (!hasSpecificExp ? inspectingQuestion.explanation : ''))
+                                            : (inspectingQuestion.explanationIncorrect ||
+                                                (!hasSpecificExp ? inspectingQuestion.explanation : ''));
+                                        }
                                         updateServerState({
                                           activeStudentResponse: {
                                             questionId: inspectingQuestion.id,
                                             questionPrompt: inspectingQuestion.prompt,
                                             questionType: inspectingQuestion.type,
                                             answerText: formattedResponse,
-                                            isCorrect: record.isCorrect,
+                                            isCorrect:
+                                              inspectingQuestion.type === 'open_ended'
+                                                ? undefined
+                                                : record.isCorrect,
                                             explanation: resolvedExplanation || undefined,
                                           },
                                         });

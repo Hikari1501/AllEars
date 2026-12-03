@@ -464,6 +464,7 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
               <MatchingPairsCanvas
                 questionId={question.id}
                 pairs={question.matchingPairs}
+                distractors={question.matchingDistractors}
                 currentSelections={matchingSelections}
                 onPairMatch={(left, right) =>
                   setMatchingSelections((prev) => {
@@ -491,6 +492,7 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
               <DragAndDropCanvas
                 questionId={question.id}
                 categories={question.categories}
+                distractors={question.dragDropDistractors}
                 currentPlacements={dragDropPlacements}
                 onPlacementsChange={(placements) => setDragDropPlacements(placements)}
                 onSubmit={() => handleSubmit()}
@@ -542,19 +544,33 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
             });
             const closeEndedAnalysis = feedbackStatus.closeEndedAnalysis;
 
+            const isOpenEnded = question.type === 'open_ended';
+            const isOpenEndedFeedbackAllowed = !isLiveMode || Boolean(isFeedbackRevealed);
             const hasSpecificExp =
               question.explanationCorrect !== undefined ||
               question.explanationIncorrect !== undefined;
-            const directionalExplanation = isAnswerCorrect
+            const openEndedSuggested =
+              question.explanationCorrect?.trim() ||
+              question.explanationIncorrect?.trim() ||
+              question.explanation?.trim() ||
+              '';
+            const directionalExplanation = isOpenEnded
+              ? isOpenEndedFeedbackAllowed
+                ? openEndedSuggested
+                : ''
+              : isAnswerCorrect
               ? (question.explanationCorrect || (!hasSpecificExp ? question.explanation : ''))
               : (question.explanationIncorrect || (!hasSpecificExp ? question.explanation : ''));
 
-            const bannerStyle =
-              feedbackStatus.statusLevel === 'correct'
-                ? 'bg-emerald-50/90 border-emerald-300 text-emerald-950'
-                : feedbackStatus.statusLevel === 'almost'
-                ? 'bg-sky-50/90 border-sky-300 text-sky-950'
-                : 'bg-amber-50/90 border-amber-300 text-amber-950';
+            const showOpenEndedWaiting = isOpenEnded && !isOpenEndedFeedbackAllowed;
+
+            const bannerStyle = showOpenEndedWaiting
+              ? 'bg-indigo-50/90 border-indigo-200 text-indigo-950'
+              : feedbackStatus.statusLevel === 'correct'
+              ? 'bg-emerald-50/90 border-emerald-300 text-emerald-950'
+              : feedbackStatus.statusLevel === 'almost'
+              ? 'bg-sky-50/90 border-sky-300 text-sky-950'
+              : 'bg-amber-50/90 border-amber-300 text-amber-950';
 
             return (
               <div className={`p-3.5 rounded-xl border text-xs space-y-2 ${bannerStyle}`}>
@@ -632,10 +648,16 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
                     </div>
                   )}
 
+                {showOpenEndedWaiting && (
+                  <p className="pt-2 border-t border-black/5 text-xs text-indigo-800/90 leading-relaxed">
+                    Your response has been submitted. Feedback will appear once your teacher sends it to the class.
+                  </p>
+                )}
+
                 {directionalExplanation && directionalExplanation.trim() && (
                   <div className="pt-2 border-t border-black/5 space-y-1">
                     <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                      Teacher Explanation
+                      {isOpenEnded ? 'Suggested Answer' : 'Teacher Explanation'}
                     </div>
                     <p className="text-xs text-slate-800 leading-relaxed whitespace-pre-line">
                       {directionalExplanation}
@@ -678,6 +700,12 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
                   </div>
                 ))}
               </div>
+              {question.matchingDistractors && question.matchingDistractors.length > 0 && (
+                <div className="text-[11px] text-emerald-900/80 pt-1">
+                  <span className="font-semibold">Unused Distractors:</span>{' '}
+                  {question.matchingDistractors.join(', ')}
+                </div>
+              )}
             </div>
           )}
 
@@ -704,6 +732,12 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
                   </div>
                 ))}
               </div>
+              {question.dragDropDistractors && question.dragDropDistractors.length > 0 && (
+                <div className="text-[11px] text-emerald-900/80 pt-0.5">
+                  <span className="font-semibold">Distractors (do not drop):</span>{' '}
+                  {question.dragDropDistractors.join(', ')}
+                </div>
+              )}
             </div>
           )}
         </div>

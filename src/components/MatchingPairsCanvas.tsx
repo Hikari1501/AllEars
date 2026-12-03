@@ -9,6 +9,7 @@ export interface MatchingPairItem {
 interface MatchingPairsCanvasProps {
   questionId: string;
   pairs: MatchingPairItem[];
+  distractors?: string[];
   currentSelections: Record<string, string>; // left -> right
   onPairMatch: (left: string, right: string) => void;
   disabled?: boolean;
@@ -28,6 +29,7 @@ const PAIR_PALETTE = [
 export const MatchingPairsCanvas: React.FC<MatchingPairsCanvasProps> = ({
   questionId,
   pairs,
+  distractors = [],
   currentSelections,
   onPairMatch,
   disabled = false,
@@ -42,12 +44,26 @@ export const MatchingPairsCanvas: React.FC<MatchingPairsCanvasProps> = ({
     { id: string; x1: number; y1: number; x2: number; y2: number; color: string; isCorrect?: boolean }[]
   >([]);
 
-  // Deterministically shuffle the right options based on questionId and pairs content
+  const uniqueDistractors = useMemo(() => {
+    const existingNorms = new Set(pairs.map((p) => p.right.trim().toLowerCase()));
+    const result: string[] = [];
+    (distractors || []).forEach((d) => {
+      const cleaned = d.trim();
+      const norm = cleaned.toLowerCase();
+      if (cleaned && !existingNorms.has(norm)) {
+        existingNorms.add(norm);
+        result.push(cleaned);
+      }
+    });
+    return result;
+  }, [pairs, distractors]);
+
+  // Deterministically shuffle the right options (including distractors) based on questionId and items
   // so students have to read and match rather than matching row-by-row
   const shuffledRightItems = useMemo(() => {
-    const rawRight = pairs.map((p) => p.right);
+    const rawRight = [...pairs.map((p) => p.right), ...uniqueDistractors];
     let hash = 0;
-    const seed = `${questionId}-${pairs.length}`;
+    const seed = `${questionId}-${pairs.length}-${uniqueDistractors.length}`;
     for (let i = 0; i < seed.length; i++) {
       hash = (hash << 5) - hash + seed.charCodeAt(i);
       hash |= 0;
@@ -60,13 +76,13 @@ export const MatchingPairsCanvas: React.FC<MatchingPairsCanvasProps> = ({
       [result[i], result[j]] = [result[j], result[i]];
     }
 
-    // Ensure it's not accidentally in the identical row-by-row order when there are multiple items
-    if (result.length > 1 && result.every((val, idx) => val === rawRight[idx])) {
+    // Ensure the pairs aren't accidentally in identical row-by-row order when there are multiple items
+    if (result.length > 1 && pairs.every((p, idx) => result[idx] === p.right)) {
       result.push(result.shift()!);
     }
 
     return result;
-  }, [questionId, pairs]);
+  }, [questionId, pairs, uniqueDistractors]);
 
   // Recalculate SVG line coordinates connecting dots between matched pairs
   const updateLines = () => {
@@ -157,6 +173,8 @@ export const MatchingPairsCanvas: React.FC<MatchingPairsCanvasProps> = ({
             <span className="text-amber-800 font-bold animate-pulse">
               ➔ Click a match on the right for "{selectedLeft}"
             </span>
+          ) : uniqueDistractors.length > 0 ? (
+            'Click an item on the left, then click its match on the right (extra distractors exist):'
           ) : (
             'Click an item on the left, then click its match on the right:'
           )}

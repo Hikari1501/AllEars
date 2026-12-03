@@ -335,7 +335,7 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
             );
             const isFeedbackVisible = isAnswered;
             const canShowCorrectAnswer = isLiveMode
-              ? (isAnswered && q.type === 'open_ended') || hasTeacherRevealedKey
+              ? hasTeacherRevealedKey
               : isAnswered &&
                 (existingAnswer.isCorrect || q.type === 'open_ended' || hasClickedShowAnswer);
 
@@ -845,6 +845,7 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                         <MatchingPairsCanvas
                           questionId={q.id}
                           pairs={q.matchingPairs}
+                          distractors={q.matchingDistractors}
                           currentSelections={matchingSelections[q.id] || {}}
                           onPairMatch={(left, right) => handleMatchingPair(q, left, right)}
                           disabled={isInputDisabled}
@@ -859,6 +860,7 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                         <DragAndDropCanvas
                           questionId={q.id}
                           categories={q.categories}
+                          distractors={q.dragDropDistractors}
                           currentPlacements={
                             dragDropPlacements[q.id] ||
                             (existingAnswer?.answer as Record<string, string[]>) ||
@@ -913,8 +915,10 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                     )}
                   </div>
 
-                  {/* Feedback Explanation Banner (shown immediately on submit) */}
+                  {/* Feedback Explanation Banner (shown immediately on submit; open-ended feedback in Live Mode waits for teacher) */}
                   {isFeedbackVisible && (() => {
+                    const isOpenEnded = q.type === 'open_ended';
+                    const isOpenEndedFeedbackAllowed = !isLiveMode || hasTeacherRevealedKey;
                     const feedbackStatus = getQuestionFeedbackStatus(q, existingAnswer);
                     const closeEndedAnalysis = feedbackStatus.closeEndedAnalysis;
 
@@ -924,16 +928,27 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                       (isWrongPractice && hasClickedShowAnswer) ||
                       (isLiveMode && !existingAnswer.isCorrect && hasTeacherRevealedKey);
 
-                    const primaryExplanation = existingAnswer.isCorrect
+                    const openEndedSuggestedAnswer =
+                      q.explanationCorrect?.trim() ||
+                      q.explanationIncorrect?.trim() ||
+                      q.explanation?.trim() ||
+                      '';
+
+                    const primaryExplanation = isOpenEnded
+                      ? isOpenEndedFeedbackAllowed
+                        ? openEndedSuggestedAnswer
+                        : ''
+                      : existingAnswer.isCorrect
                       ? (q.explanationCorrect || (!hasSpecificExp ? q.explanation : ''))
                       : (q.explanationIncorrect ||
                           (showBothExplanations ? q.explanationCorrect : '') ||
                           (!hasSpecificExp ? q.explanation : ''));
 
-                    const secondaryCorrectExplanation =
-                      showBothExplanations && q.explanationIncorrect && q.explanationCorrect
-                        ? q.explanationCorrect
-                        : '';
+                    const secondaryCorrectExplanation = isOpenEnded
+                      ? ''
+                      : showBothExplanations && q.explanationIncorrect && q.explanationCorrect
+                      ? q.explanationCorrect
+                      : '';
 
                     const showCloseEndedWordDiff = Boolean(
                       q.type === 'close_ended' &&
@@ -942,19 +957,26 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                         closeEndedAnalysis.tokens.length > 0
                     );
 
-                    const hasDetails = Boolean(
-                      showCloseEndedWordDiff ||
-                        primaryExplanation?.trim() ||
-                        secondaryCorrectExplanation?.trim() ||
-                        existingAnswer.aiFeedback
+                    const showOpenEndedWaitingNote = isOpenEnded && !isOpenEndedFeedbackAllowed;
+                    const showAiFeedback = Boolean(
+                      existingAnswer.aiFeedback && (!isOpenEnded || isOpenEndedFeedbackAllowed)
                     );
 
-                    const bannerStyle =
-                      feedbackStatus.statusLevel === 'correct'
-                        ? 'bg-emerald-50/90 border-emerald-300 text-emerald-950'
-                        : feedbackStatus.statusLevel === 'almost'
-                        ? 'bg-sky-50/90 border-sky-300 text-sky-950'
-                        : 'bg-amber-50/90 border-amber-300 text-amber-950';
+                    const hasDetails = Boolean(
+                      showCloseEndedWordDiff ||
+                        showOpenEndedWaitingNote ||
+                        primaryExplanation?.trim() ||
+                        secondaryCorrectExplanation?.trim() ||
+                        showAiFeedback
+                    );
+
+                    const bannerStyle = showOpenEndedWaitingNote
+                      ? 'bg-indigo-50/80 border-indigo-200 text-indigo-950'
+                      : feedbackStatus.statusLevel === 'correct'
+                      ? 'bg-emerald-50/90 border-emerald-300 text-emerald-950'
+                      : feedbackStatus.statusLevel === 'almost'
+                      ? 'bg-sky-50/90 border-sky-300 text-sky-950'
+                      : 'bg-amber-50/90 border-amber-300 text-amber-950';
 
                     return (
                       <>
@@ -1058,11 +1080,18 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                             </div>
                           )}
 
-                          {/* Explanation (why wrong during retries, or answer explanation once revealed/correct) */}
+                          {/* Waiting notice for open_ended in Live Mode before teacher sends feedback */}
+                          {showOpenEndedWaitingNote && (
+                            <div className="text-[11px] text-indigo-800/90 leading-relaxed pt-0.5">
+                              Your response has been submitted. Feedback will appear once your teacher sends it to the class.
+                            </div>
+                          )}
+
+                          {/* Explanation / Suggested Answer */}
                           {primaryExplanation && primaryExplanation.trim().length > 0 && (
                             <div className="space-y-0.5 pt-0.5">
                               <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                                Teacher Explanation:
+                                {isOpenEnded ? 'Suggested Answer:' : 'Teacher Explanation:'}
                               </div>
                               <p className="text-xs text-slate-800 leading-relaxed font-normal whitespace-pre-line">
                                 {primaryExplanation}
@@ -1082,7 +1111,7 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                           )}
 
                           {/* Optional AI Feedback for open-ended reflections */}
-                          {existingAnswer.aiFeedback && (
+                          {showAiFeedback && (
                             <div className="p-2 bg-amber-100/60 border border-amber-300 rounded-lg text-xs space-y-0.5">
                               <div className="text-[10px] font-bold uppercase tracking-wider text-amber-900">
                                 Teacher / AI Feedback:
@@ -1094,6 +1123,31 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                       </>
                     );
                   })()}
+
+                  {/* If teacher sends open_ended feedback in Live Mode before a student submits */}
+                  {!isAnswered &&
+                    q.type === 'open_ended' &&
+                    isLiveMode &&
+                    hasTeacherRevealedKey &&
+                    (() => {
+                      const suggested =
+                        q.explanationCorrect?.trim() ||
+                        q.explanationIncorrect?.trim() ||
+                        q.explanation?.trim() ||
+                        '';
+                      if (!suggested) return null;
+                      return (
+                        <div className="mt-2.5 p-3 rounded-xl bg-indigo-50 border-2 border-indigo-300 text-xs text-indigo-950 space-y-1 shadow-2xs animate-in fade-in">
+                          <div className="font-bold flex items-center gap-1.5 text-indigo-900">
+                            <BookOpen className="w-3.5 h-3.5 text-indigo-700 shrink-0" />
+                            <span>Suggested Answer:</span>
+                          </div>
+                          <p className="text-xs text-indigo-950 leading-relaxed whitespace-pre-line">
+                            {suggested}
+                          </p>
+                        </div>
+                      );
+                    })()}
 
                   {/* Key / Answer Breakdown (Displayed BELOW Correct / Needs Review box once Key is revealed) */}
                   {canShowCorrectAnswer && q.type === 'close_ended' && (
@@ -1133,6 +1187,12 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                           </div>
                         ))}
                       </div>
+                      {q.matchingDistractors && q.matchingDistractors.length > 0 && (
+                        <div className="text-[11px] text-emerald-900/80 pt-0.5">
+                          <span className="font-semibold">Unused Distractors:</span>{' '}
+                          {q.matchingDistractors.join(', ')}
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -1164,6 +1224,12 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                           </div>
                         ))}
                       </div>
+                      {q.dragDropDistractors && q.dragDropDistractors.length > 0 && (
+                        <div className="text-[11px] text-emerald-900/80 pt-0.5">
+                          <span className="font-semibold">Distractors (do not drop):</span>{' '}
+                          {q.dragDropDistractors.join(', ')}
+                        </div>
+                      )}
                     </div>
                   )}
 

@@ -290,7 +290,11 @@ export const LiveClassroomProjector: React.FC<LiveClassroomProjectorProps> = ({
 
               {session.activeStudentResponse.explanation && (
                 <div className="p-2 bg-slate-800/80 rounded-lg text-[11px] text-slate-300">
-                  <span className="font-bold text-amber-400">Note: </span>
+                  <span className="font-bold text-amber-400">
+                    {session.activeStudentResponse.questionType === 'open_ended'
+                      ? 'Suggested Answer: '
+                      : 'Note: '}
+                  </span>
                   {session.activeStudentResponse.explanation}
                 </div>
               )}

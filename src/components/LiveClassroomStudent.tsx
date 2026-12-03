@@ -553,12 +553,16 @@ export const LiveClassroomStudent: React.FC<LiveClassroomStudentProps> = ({
                 </p>
               </div>
 
-              {/* Teacher Explanation if available */}
+              {/* Teacher Explanation / Suggested Answer if available */}
               {session.activeStudentResponse?.explanation && (
                 <div className="p-3 bg-amber-50/70 border border-amber-200/80 rounded-xl text-xs text-amber-950 space-y-1">
                   <div className="font-bold text-amber-900 flex items-center gap-1.5 text-[11px] uppercase">
                     <BookOpen className="w-3.5 h-3.5 text-amber-700" />
-                    <span>Learning Note & Explanation:</span>
+                    <span>
+                      {session.activeStudentResponse?.questionType === 'open_ended'
+                        ? 'Suggested Answer:'
+                        : 'Learning Note & Explanation:'}
+                    </span>
                   </div>
                   <p className="leading-relaxed">
                     {session.activeStudentResponse.explanation}

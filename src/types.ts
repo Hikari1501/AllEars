@@ -46,7 +46,9 @@ export interface Question {
   correctAnswers?: string[]; // for multi-select multiple choice
   allowMultipleAnswers?: boolean; // toggle for multiple correct options
   matchingPairs?: MatchingPair[];
+  matchingDistractors?: string[]; // Optional redundant right-side options as distractors
   categories?: DragDropCategory[]; // For drag_and_drop questions: categories and their correct items
+  dragDropDistractors?: string[]; // Optional redundant distractor items that should not be dropped into any category
   imageUrl?: string; // Optional image URL attached to the question
   tip?: string; // Optional teacher tip/hint for students
   tipTimestamps?: number[]; // Optional timestamps (seconds) pointing to where needed information lies
