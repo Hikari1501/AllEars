@@ -214,14 +214,8 @@ export const LiveClassroomStudent: React.FC<LiveClassroomStudentProps> = ({
             <div className="p-2 bg-emerald-600 text-white rounded-xl shrink-0">
               <Video className="w-4 h-4" />
             </div>
-            <div>
-              <div className="font-bold text-emerald-950">
-                Device Video Playback Enabled by Teacher
-              </div>
-              <p className="text-[11px] text-emerald-800">
-                You can play, pause, scrub, and adjust playback speed directly on your device.
-                {!session?.allowStudentCaptions && ' Captions remain locked by your teacher.'}
-              </p>
+            <div className="font-bold text-emerald-950">
+              Device Video Playback Enabled by Teacher
             </div>
           </div>
         </div>

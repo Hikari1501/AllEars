@@ -12,7 +12,6 @@ import {
   Clock,
   Check,
   Lock,
-  Unlock,
   X,
   BookOpen,
   Lightbulb,
@@ -590,23 +589,6 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                     </div>
                   )}
 
-                  {/* Answer Status / Edit Permission Notice */}
-                  {isAnswered && !isLockedAfterReveal && (
-                    <div className="flex items-center gap-1.5 text-[11px] mb-2.5 font-medium">
-                      {!allowEditAnswer ? (
-                        <span className="inline-flex items-center gap-1.5 text-slate-600 bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-lg">
-                          <Lock className="w-3.5 h-3.5 text-slate-500" />
-                          <span>Answer submitted</span>
-                        </span>
-                      ) : isLiveMode ? (
-                        <span className="inline-flex items-center gap-1.5 text-amber-900 bg-amber-50 border border-amber-300 px-2.5 py-1 rounded-lg">
-                          <Unlock className="w-3.5 h-3.5 text-amber-600" />
-                          <span>Answer submitted</span>
-                        </span>
-                      ) : null}
-                    </div>
-                  )}
-
                   {/* Interactive Question Input Components */}
                   <div className="space-y-2 text-xs">
                     {/* MULTIPLE CHOICE */}
@@ -970,52 +952,54 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                         <div
                           className={`mt-3 p-3.5 rounded-xl border text-xs space-y-2.5 animate-in fade-in shadow-2xs ${bannerStyle}`}
                         >
-                          <div
-                            className={`font-bold flex items-center justify-between gap-2 ${
-                              hasDetails ? 'border-b border-black/5 pb-2' : ''
-                            }`}
-                          >
-                            <div className="flex items-center gap-1.5 text-sm">
-                              {feedbackStatus.statusLevel === 'submitted' ? (
-                                <span className="text-indigo-900 font-extrabold">
-                                  {feedbackStatus.statusLabel}
+                          {!showOpenEndedWaitingNote && (
+                            <div
+                              className={`font-bold flex items-center justify-between gap-2 ${
+                                hasDetails ? 'border-b border-black/5 pb-2' : ''
+                              }`}
+                            >
+                              <div className="flex items-center gap-1.5 text-sm">
+                                {feedbackStatus.statusLevel === 'submitted' ? (
+                                  <span className="text-indigo-900 font-extrabold">
+                                    {feedbackStatus.statusLabel}
+                                  </span>
+                                ) : feedbackStatus.statusLevel === 'correct' ? (
+                                  <>
+                                    <CheckCircle2 className="w-4 h-4 text-emerald-600 stroke-[2.5]" />
+                                    <span className="text-emerald-900 font-extrabold">
+                                      {feedbackStatus.statusLabel}
+                                    </span>
+                                  </>
+                                ) : feedbackStatus.statusLevel === 'almost' ? (
+                                  <>
+                                    <Sparkles className="w-4 h-4 text-sky-600 stroke-[2.5]" />
+                                    <span className="text-sky-900 font-extrabold">
+                                      {feedbackStatus.statusLabel}
+                                    </span>
+                                  </>
+                                ) : feedbackStatus.statusLevel === 'keep_going' ? (
+                                  <>
+                                    <Sparkles className="w-4 h-4 text-amber-600 stroke-[2.5]" />
+                                    <span className="text-amber-900 font-extrabold">
+                                      {feedbackStatus.statusLabel}
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <XCircle className="w-4 h-4 text-rose-600 stroke-[2.5]" />
+                                    <span className="text-rose-900 font-extrabold">
+                                      {feedbackStatus.statusLabel}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                              {q.type !== 'open_ended' && (
+                                <span className="font-mono font-bold text-xs px-2 py-0.5 rounded bg-white/80 border border-slate-200 text-slate-800">
+                                  +{existingAnswer.pointsEarned} / {getQuestionMaxPoints(q)} pts
                                 </span>
-                              ) : feedbackStatus.statusLevel === 'correct' ? (
-                                <>
-                                  <CheckCircle2 className="w-4 h-4 text-emerald-600 stroke-[2.5]" />
-                                  <span className="text-emerald-900 font-extrabold">
-                                    {feedbackStatus.statusLabel}
-                                  </span>
-                                </>
-                              ) : feedbackStatus.statusLevel === 'almost' ? (
-                                <>
-                                  <Sparkles className="w-4 h-4 text-sky-600 stroke-[2.5]" />
-                                  <span className="text-sky-900 font-extrabold">
-                                    {feedbackStatus.statusLabel}
-                                  </span>
-                                </>
-                              ) : feedbackStatus.statusLevel === 'keep_going' ? (
-                                <>
-                                  <Sparkles className="w-4 h-4 text-amber-600 stroke-[2.5]" />
-                                  <span className="text-amber-900 font-extrabold">
-                                    {feedbackStatus.statusLabel}
-                                  </span>
-                                </>
-                              ) : (
-                                <>
-                                  <XCircle className="w-4 h-4 text-rose-600 stroke-[2.5]" />
-                                  <span className="text-rose-900 font-extrabold">
-                                    {feedbackStatus.statusLabel}
-                                  </span>
-                                </>
                               )}
                             </div>
-                            {q.type !== 'open_ended' && (
-                              <span className="font-mono font-bold text-xs px-2 py-0.5 rounded bg-white/80 border border-slate-200 text-slate-800">
-                                +{existingAnswer.pointsEarned} / {getQuestionMaxPoints(q)} pts
-                              </span>
-                            )}
-                          </div>
+                          )}
 
                           {showCloseEndedWordDiff && closeEndedAnalysis && (
                             <div className="space-y-1.5 pt-0.5">
@@ -1069,8 +1053,8 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
 
                           {/* Waiting notice for open_ended in Live Mode before teacher sends feedback */}
                           {showOpenEndedWaitingNote && (
-                            <div className="text-[11px] text-indigo-800/90 leading-relaxed pt-0.5">
-                              Your response has been submitted. Feedback will appear once your teacher sends it to the class.
+                            <div className="text-[11px] text-indigo-800/90 leading-relaxed">
+                              Feedback will appear once your teacher sends it to the class.
                             </div>
                           )}
 

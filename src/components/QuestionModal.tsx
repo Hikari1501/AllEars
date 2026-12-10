@@ -575,48 +575,50 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
 
             return (
               <div className={`p-3.5 rounded-xl border text-xs space-y-2 ${bannerStyle}`}>
-                <div className="flex items-center justify-between gap-2 font-bold">
-                  <div className="flex items-center gap-1.5 text-sm">
-                    {feedbackStatus.statusLevel === 'submitted' ? (
-                      <span className="text-indigo-900 font-extrabold">
-                        {feedbackStatus.statusLabel}
+                {!showOpenEndedWaiting && (
+                  <div className="flex items-center justify-between gap-2 font-bold">
+                    <div className="flex items-center gap-1.5 text-sm">
+                      {feedbackStatus.statusLevel === 'submitted' ? (
+                        <span className="text-indigo-900 font-extrabold">
+                          {feedbackStatus.statusLabel}
+                        </span>
+                      ) : feedbackStatus.statusLevel === 'correct' ? (
+                        <>
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 stroke-[2.5]" />
+                          <span className="text-emerald-900 font-extrabold">
+                            {feedbackStatus.statusLabel}
+                          </span>
+                        </>
+                      ) : feedbackStatus.statusLevel === 'almost' ? (
+                        <>
+                          <Sparkles className="w-4 h-4 text-sky-600 stroke-[2.5]" />
+                          <span className="text-sky-900 font-extrabold">
+                            {feedbackStatus.statusLabel}
+                          </span>
+                        </>
+                      ) : feedbackStatus.statusLevel === 'keep_going' ? (
+                        <>
+                          <Sparkles className="w-4 h-4 text-amber-600 stroke-[2.5]" />
+                          <span className="text-amber-900 font-extrabold">
+                            {feedbackStatus.statusLabel}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <XCircle className="w-4 h-4 text-rose-600 stroke-[2.5]" />
+                          <span className="text-rose-900 font-extrabold">
+                            {feedbackStatus.statusLabel}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    {question.type !== 'open_ended' && (
+                      <span className="font-mono font-bold text-xs px-2 py-0.5 rounded bg-white/80 border border-slate-200 text-slate-800">
+                        +{pointsEarned} / {getQuestionMaxPoints(question)} pts
                       </span>
-                    ) : feedbackStatus.statusLevel === 'correct' ? (
-                      <>
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 stroke-[2.5]" />
-                        <span className="text-emerald-900 font-extrabold">
-                          {feedbackStatus.statusLabel}
-                        </span>
-                      </>
-                    ) : feedbackStatus.statusLevel === 'almost' ? (
-                      <>
-                        <Sparkles className="w-4 h-4 text-sky-600 stroke-[2.5]" />
-                        <span className="text-sky-900 font-extrabold">
-                          {feedbackStatus.statusLabel}
-                        </span>
-                      </>
-                    ) : feedbackStatus.statusLevel === 'keep_going' ? (
-                      <>
-                        <Sparkles className="w-4 h-4 text-amber-600 stroke-[2.5]" />
-                        <span className="text-amber-900 font-extrabold">
-                          {feedbackStatus.statusLabel}
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <XCircle className="w-4 h-4 text-rose-600 stroke-[2.5]" />
-                        <span className="text-rose-900 font-extrabold">
-                          {feedbackStatus.statusLabel}
-                        </span>
-                      </>
                     )}
                   </div>
-                  {question.type !== 'open_ended' && (
-                    <span className="font-mono font-bold text-xs px-2 py-0.5 rounded bg-white/80 border border-slate-200 text-slate-800">
-                      +{pointsEarned} / {getQuestionMaxPoints(question)} pts
-                    </span>
-                  )}
-                </div>
+                )}
 
                 {question.type === 'close_ended' &&
                   closeEndedAnalysis &&
@@ -651,8 +653,8 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
                   )}
 
                 {showOpenEndedWaiting && (
-                  <p className="pt-2 border-t border-black/5 text-xs text-indigo-800/90 leading-relaxed">
-                    Your response has been submitted. Feedback will appear once your teacher sends it to the class.
+                  <p className="text-xs text-indigo-800/90 leading-relaxed">
+                    Feedback will appear once your teacher sends it to the class.
                   </p>
                 )}
 
