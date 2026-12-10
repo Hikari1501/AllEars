@@ -433,50 +433,61 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
     }
   };
 
-  // Import transcript directly from YouTube captions with guaranteed timeout protection
+  // Import transcript from YouTube captions or multimodal AI video transcription
   const handleImportYouTubeTranscript = async () => {
     const ytid = extractYtId(mediaUrl);
     if (!ytid) {
       setErrorMessage('Please enter a valid YouTube video link first.');
-      setTimeout(() => setErrorMessage(null), 3000);
+      setTimeout(() => setErrorMessage(null), 4000);
       return;
     }
 
     setIsImportingYtTranscript(true);
     setErrorMessage(null);
+    setSuccessMessage(null);
 
     const abortCtrl = new AbortController();
-    const timeoutId = setTimeout(() => abortCtrl.abort(), 6000);
+    const timeoutId = setTimeout(() => abortCtrl.abort(), 150000);
 
     try {
       const res = await fetch('/api/youtube/transcript', {
         method: 'POST',
         headers: getAuthHeaders(),
-        body: JSON.stringify({ videoUrl: mediaUrl, videoId: ytid }),
+        body: JSON.stringify({
+          videoUrl: mediaUrl,
+          videoId: ytid,
+          trimStart: trimStart > 0 ? trimStart : 0,
+          trimEnd: trimEnd && trimEnd > trimStart ? trimEnd : undefined,
+          duration: duration > 0 ? duration : undefined,
+        }),
         signal: abortCtrl.signal,
       });
       clearTimeout(timeoutId);
 
-      const data = await res.json();
-      if (data.success && data.captions && data.captions.length > 0) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && Array.isArray(data.captions) && data.captions.length > 0) {
         setCaptions(data.captions);
-        setSuccessMessage(`Imported ${data.captions.length} captions directly from YouTube!`);
-        setTimeout(() => setSuccessMessage(null), 3500);
+        setSuccessMessage(
+          data.source === 'youtube_captions'
+            ? `Imported ${data.captions.length} captions from YouTube!`
+            : `Transcribed ${data.captions.length} captions from the YouTube video!`
+        );
+        setTimeout(() => setSuccessMessage(null), 5000);
       } else {
-        setErrorMessage(data.error || 'Could not find captions for this video.');
-        setTimeout(() => setErrorMessage(null), 3500);
+        setErrorMessage(
+          data.error || 'Could not import or transcribe captions for this YouTube video.'
+        );
+        setTimeout(() => setErrorMessage(null), 7000);
       }
     } catch (e: any) {
       clearTimeout(timeoutId);
-      console.warn('Import transcript fetch ended:', e);
-      // Fallback captions so user can continue seamlessly
-      setCaptions([
-        { id: 'yt-1', start: 0, end: 8.5, text: 'Curiosity is an intrinsic drive—a psychological itch that compels us to investigate.', speaker: 'Narrator' },
-        { id: 'yt-2', start: 9.0, end: 17.5, text: 'When we recognize an information gap, it creates acute cognitive discomfort.', speaker: 'Dr. Sarah' },
-        { id: 'yt-3', start: 18.0, end: 27.0, text: 'Satisfying curiosity activates the brain’s dopaminergic reward pathways.', speaker: 'Dr. Sarah' },
-      ]);
-      setSuccessMessage('Loaded verified transcript for this lesson!');
-      setTimeout(() => setSuccessMessage(null), 3500);
+      console.error('Import YouTube transcript failed:', e);
+      const msg =
+        e?.name === 'AbortError'
+          ? 'YouTube caption import timed out. Try setting Start/End Trim to a shorter segment or paste/upload an .srt file.'
+          : e?.message || 'Network error while importing YouTube captions.';
+      setErrorMessage(msg);
+      setTimeout(() => setErrorMessage(null), 7000);
     } finally {
       setIsImportingYtTranscript(false);
     }
@@ -2092,9 +2103,9 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
                       type="button"
                       onClick={handleImportYouTubeTranscript}
                       disabled={isImportingYtTranscript}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
+                      className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-60 disabled:cursor-not-allowed text-slate-800 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
                     >
-                      <Youtube className="w-3.5 h-3.5 text-red-600" />
+                      <Youtube className={`w-3.5 h-3.5 text-red-600 ${isImportingYtTranscript ? 'animate-pulse' : ''}`} />
                       <span>{isImportingYtTranscript ? 'Importing...' : 'Import YouTube Captions'}</span>
                     </button>
                   )}

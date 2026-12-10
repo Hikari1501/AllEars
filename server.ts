@@ -4,7 +4,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { INITIAL_LESSONS } from './src/data/mockLessons.ts';
 import {
   calculateTotalMaxPoints,
@@ -105,14 +105,27 @@ function formatGeminiError(err: any, fallbackMessage: string): { status: number;
   const rawMessage = String(err?.message || '');
   const numericStatus = Number(err?.status || err?.statusCode || 0);
 
-  if (numericStatus === 503) {
+  if (numericStatus === 503 && /not configured/i.test(rawMessage)) {
     return { status: 503, message: rawMessage || fallbackMessage };
+  }
+  if (numericStatus === 503 || /UNAVAILABLE|high demand|overloaded/i.test(rawMessage)) {
+    return {
+      status: 503,
+      message: 'Gemini AI is temporarily experiencing high demand. Please try again in a few seconds.',
+    };
   }
   if (
     numericStatus === 400 ||
     numericStatus === 403 ||
     /API_KEY_INVALID|API key not valid|PERMISSION_DENIED/i.test(rawMessage)
   ) {
+    if (/PERMISSION_DENIED/i.test(rawMessage) && !/API_KEY|api key/i.test(rawMessage)) {
+      return {
+        status: 403,
+        message:
+          'Unable to access this YouTube video for transcription (it may be private, age-restricted, or disabled for external access), or your Gemini API key lacks permission.',
+      };
+    }
     return {
       status: numericStatus === 403 ? 403 : 400,
       message:
@@ -1446,145 +1459,365 @@ app.post('/api/youtube/metadata', async (req: Request, res: Response) => {
   }
 });
 
-// YouTube Transcript & Captions Extraction with instant fallback & timeout protection
-app.post('/api/youtube/transcript', async (req: Request, res: Response) => {
+function extractYouTubeVideoId(videoUrl?: string, providedId?: string): string {
+  if (typeof providedId === 'string' && /^[a-zA-Z0-9_-]{11}$/.test(providedId.trim())) {
+    return providedId.trim();
+  }
+  if (typeof videoUrl === 'string') {
+    const match = videoUrl.match(
+      /^.*(youtu\.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=|shorts\/)([^#&?]*).*/
+    );
+    if (match && match[2] && /^[a-zA-Z0-9_-]{11}$/.test(match[2])) {
+      return match[2];
+    }
+  }
+  return '';
+}
+
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;|&#x27;/gi, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const code = Number(dec);
+      return Number.isFinite(code) ? String.fromCharCode(code) : _;
+    })
+    .replace(/\r?\n/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function extractDirectYouTubeCaptions(videoId: string): Promise<any[] | null> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 3500);
   try {
-    const { videoUrl, videoId: providedId } = req.body;
-    let videoId = providedId;
-    if (!videoId && videoUrl) {
-      const match = videoUrl.match(/^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=)([^#&?]*).*/);
-      if (match && match[2].length === 11) videoId = match[2];
-    }
+    const watchRes = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+    });
+    if (!watchRes.ok) return null;
 
-    if (!videoId) {
-      return res.status(400).json({ error: 'Valid YouTube URL or Video ID is required' });
-    }
+    const html = await watchRes.text();
+    const tracksIdx = html.indexOf('"captionTracks":');
+    if (tracksIdx === -1) return null;
 
-    // Preset instant caption tracks for verified educational IDs
-    const PRESET_CAPTIONS: Record<string, any[]> = {
-      'f99P4eWbC9w': [
-        { id: 'yt-1', start: 0, end: 8.5, text: 'Curiosity is an intrinsic drive—a psychological itch that compels us to investigate the unknown.', speaker: 'Narrator' },
-        { id: 'yt-2', start: 8.6, end: 17.0, text: 'In cognitive psychology, the information gap theory explains why not knowing creates acute mental discomfort.', speaker: 'Narrator' },
-        { id: 'yt-3', start: 17.2, end: 26.5, text: 'Neuroscientists have discovered that satisfying curiosity activates the brain\'s dopaminergic reward pathway.', speaker: 'Dr. Sarah' },
-        { id: 'yt-4', start: 26.8, end: 36.0, text: 'Psychologists distinguish between perceptual curiosity and epistemic curiosity, the deep pursuit of knowledge.', speaker: 'Dr. Sarah' },
-        { id: 'yt-5', start: 36.2, end: 46.5, text: 'When teachers harness epistemic curiosity, students exhibit higher retention because the hippocampus is primed.', speaker: 'Narrator' },
-        { id: 'yt-6', start: 46.8, end: 57.0, text: 'So whenever you feel the urge to delve into an esoteric topic, remember your synapses are orchestrating discovery.', speaker: 'Narrator' },
-      ],
-      'M0yi0A9jGvY': [
-        { id: 'yt-1', start: 0, end: 6.0, text: 'Hey Marcus! Over here by the window! It has been an absolute age since we last caught up.', speaker: 'Elena' },
-        { id: 'yt-2', start: 6.2, end: 13.0, text: 'Elena! Good to see you. Sorry I\'m late, finding a parking spot was a total nightmare.', speaker: 'Marcus' },
-        { id: 'yt-3', start: 13.5, end: 20.5, text: 'No worries at all. I actually ordered you a flat white already—I remembered you like oat milk.', speaker: 'Elena' },
-        { id: 'yt-4', start: 21.0, end: 29.0, text: 'You\'re a lifesaver. So tell me everything! How did that interview at the environmental consultancy go?', speaker: 'Marcus' },
-        { id: 'yt-5', start: 29.5, end: 39.0, text: 'It went surprisingly smoothly! The panel asked very practical questions about urban sustainability projects.', speaker: 'Elena' },
-      ],
-      'UF8uR6Z6KLc': [
-        { id: 'yt-1', start: 0, end: 8.5, text: 'Good morning everyone. Let\'s cut to the chase: Q3 engineering deliverables are currently facing a bottleneck in QA testing.', speaker: 'Julian' },
-        { id: 'yt-2', start: 9.0, end: 18.5, text: 'If we want to hit our November milestone without compromising software integrity, we need to deprioritize peripheral feature requests.', speaker: 'Julian' },
-        { id: 'yt-3', start: 19.0, end: 27.5, text: 'From a marketing standpoint, postponing the localization roll-out is viable, provided the core analytics dashboard remains intact.', speaker: 'Clara' },
-        { id: 'yt-4', start: 28.0, end: 37.5, text: 'Agreed. Let\'s establish a unified triage protocol so our engineers aren\'t pulled in disparate directions during the final sprint.', speaker: 'Julian' },
-      ],
-    };
+    const arrayStart = html.indexOf('[', tracksIdx);
+    if (arrayStart === -1) return null;
 
-    if (PRESET_CAPTIONS[videoId]) {
-      return res.json({ success: true, source: 'verified_preset', captions: PRESET_CAPTIONS[videoId] });
-    }
-
-    // Attempt 1: Fetch from YouTube public timedtext XML with strict 2.5s timeout
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 2500);
-      const ytResponse = await fetch(`https://video.google.com/timedtext?lang=en&v=${videoId}`, {
-        signal: controller.signal,
-      });
-      clearTimeout(timeout);
-      const xmlText = await ytResponse.text();
-      if (xmlText && xmlText.includes('<text')) {
-        const regex = /<text start="([\d.]+)" dur="([\d.]+)">(.*?)<\/text>/g;
-        const segments: any[] = [];
-        let match;
-        let idCounter = 1;
-        while ((match = regex.exec(xmlText)) !== null) {
-          const start = parseFloat(match[1]);
-          const dur = parseFloat(match[2]);
-          const rawText = match[3]
-            .replace(/&amp;/g, '&')
-            .replace(/&quot;/g, '"')
-            .replace(/&#39;/g, "'")
-            .replace(/&lt;/g, '<')
-            .replace(/&gt;/g, '>');
-          segments.push({
-            id: `yt-cap-${idCounter++}`,
-            start: Math.round(start * 10) / 10,
-            end: Math.round((start + dur) * 10) / 10,
-            text: rawText.trim(),
-          });
-        }
-        if (segments.length > 0) {
-          return res.json({ success: true, source: 'youtube_timedtext', captions: segments });
+    let depth = 0;
+    let arrayEnd = -1;
+    let inString = false;
+    let escaped = false;
+    for (let i = arrayStart; i < Math.min(html.length, arrayStart + 50000); i++) {
+      const ch = html[i];
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (ch === '\\' && inString) {
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        inString = !inString;
+        continue;
+      }
+      if (!inString) {
+        if (ch === '[') depth++;
+        else if (ch === ']') {
+          depth--;
+          if (depth === 0) {
+            arrayEnd = i;
+            break;
+          }
         }
       }
-    } catch (e) {
-      console.warn('Timedtext fetch timed out or failed, falling back to Gemini extraction');
+    }
+    if (arrayEnd === -1) return null;
+
+    const tracks = JSON.parse(html.slice(arrayStart, arrayEnd + 1));
+    if (!Array.isArray(tracks) || tracks.length === 0) return null;
+
+    // Prefer manual English track, then any English track (including ASR), then first track
+    const selected =
+      tracks.find((t: any) => t?.languageCode === 'en' && t?.kind !== 'asr') ||
+      tracks.find((t: any) => String(t?.languageCode || '').startsWith('en') && t?.kind !== 'asr') ||
+      tracks.find((t: any) => String(t?.languageCode || '').startsWith('en')) ||
+      tracks[0];
+
+    if (!selected?.baseUrl) return null;
+
+    // Try JSON3 timedtext format first (cleaner segmentation)
+    const json3Url = selected.baseUrl.includes('fmt=')
+      ? selected.baseUrl.replace(/fmt=[^&]+/, 'fmt=json3')
+      : `${selected.baseUrl}&fmt=json3`;
+
+    const capRes = await fetch(json3Url, { signal: controller.signal });
+    if (capRes.ok) {
+      const text = await capRes.text();
+      if (text.trim().startsWith('{')) {
+        const parsed = JSON.parse(text);
+        const events = Array.isArray(parsed?.events) ? parsed.events : [];
+        const segments: any[] = [];
+        for (const ev of events) {
+          if (!Array.isArray(ev?.segs) || typeof ev?.tStartMs !== 'number') continue;
+          const line = decodeHtmlEntities(ev.segs.map((s: any) => s?.utf8 || '').join(''));
+          if (!line) continue;
+          const start = Math.round((ev.tStartMs / 1000) * 10) / 10;
+          const durSec = typeof ev.dDurationMs === 'number' && ev.dDurationMs > 0 ? ev.dDurationMs / 1000 : 3.5;
+          const end = Math.round((start + durSec) * 10) / 10;
+          segments.push({
+            id: `yt-cap-${segments.length + 1}`,
+            start,
+            end: Math.max(start + 0.5, end),
+            text: line,
+          });
+        }
+        if (segments.length > 0) return segments;
+      } else if (text.includes('<text')) {
+        const regex = /<text start="([\d.]+)"(?: dur="([\d.]+)")?[^>]*>([\s\S]*?)<\/text>/g;
+        const segments: any[] = [];
+        let m;
+        while ((m = regex.exec(text)) !== null) {
+          const start = Math.round(parseFloat(m[1]) * 10) / 10;
+          const dur = m[2] ? parseFloat(m[2]) : 3.5;
+          const clean = decodeHtmlEntities(m[3].replace(/<[^>]+>/g, ''));
+          if (!clean) continue;
+          segments.push({
+            id: `yt-cap-${segments.length + 1}`,
+            start,
+            end: Math.max(start + 0.5, Math.round((start + dur) * 10) / 10),
+            text: clean,
+          });
+        }
+        if (segments.length > 0) return segments;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function generateWithRetry(
+  ai: GoogleGenAI,
+  params: Parameters<GoogleGenAI['models']['generateContent']>[0],
+  maxAttempts = 2
+) {
+  let lastErr: any;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await ai.models.generateContent(params);
+    } catch (err: any) {
+      lastErr = err;
+      const status = Number(err?.status || err?.statusCode || 0);
+      const msg = String(err?.message || '');
+      const isTransient =
+        status === 503 || status === 429 || /UNAVAILABLE|high demand|overloaded/i.test(msg);
+      if (!isTransient || attempt >= maxAttempts) {
+        throw err;
+      }
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
+  throw lastErr;
+}
+
+// Real YouTube Transcript & Captions Extraction (Direct YouTube tracks + Gemini Multimodal Video Transcription)
+app.post('/api/youtube/transcript', async (req: Request, res: Response) => {
+  try {
+    const { videoUrl, videoId: providedId, trimStart, trimEnd, duration } = req.body || {};
+    const videoId = extractYouTubeVideoId(videoUrl, providedId);
+
+    if (!videoId) {
+      return res.status(400).json({ error: 'Valid YouTube URL or 11-character Video ID is required.' });
     }
 
-    // Attempt 2: Fast Gemini Subtitle Generation (Teachers & Admins only)
+    const effectiveStart = Math.max(0, Math.floor(Number(trimStart) || 0));
+    const parsedTrimEnd = Number(trimEnd) > effectiveStart ? Math.ceil(Number(trimEnd)) : undefined;
+    const parsedDuration = Number(duration) > effectiveStart ? Math.ceil(Number(duration)) : undefined;
+    const effectiveEnd = parsedTrimEnd ?? parsedDuration;
+
+    // Step 1: Attempt fast direct public YouTube caption extraction (returns immediately if allowed)
+    const directCaptions = await extractDirectYouTubeCaptions(videoId);
+    if (directCaptions && directCaptions.length > 0) {
+      const filtered = directCaptions
+        .filter((c) => c.end > effectiveStart && (!parsedTrimEnd || c.start < parsedTrimEnd))
+        .map((c, idx) => ({ ...c, id: `yt-cap-${idx + 1}` }));
+      const finalDirect = filtered.length > 0 ? filtered : directCaptions;
+      return res.json({ success: true, source: 'youtube_captions', captions: finalDirect });
+    }
+
+    // Step 2: Verify the YouTube video actually exists and is publicly accessible via oEmbed
+    const oembedCtrl = new AbortController();
+    const oembedTimer = setTimeout(() => oembedCtrl.abort(), 4500);
+    try {
+      const oembedRes = await fetch(
+        `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`,
+        { signal: oembedCtrl.signal }
+      );
+      if (oembedRes.status === 404) {
+        return res.status(404).json({
+          error:
+            'This YouTube video could not be found or is private/deleted. Please verify the YouTube link.',
+        });
+      }
+      if (oembedRes.status === 401 || oembedRes.status === 403) {
+        return res.status(403).json({
+          error:
+            'This YouTube video disables external access/embedding and cannot be transcribed automatically. Please upload an .srt/.vtt file or paste the transcript manually.',
+        });
+      }
+    } catch {
+      // If oEmbed network lookup itself stalls, proceed and let Gemini handle validation
+    } finally {
+      clearTimeout(oembedTimer);
+    }
+
+    // Step 3: Gemini Multimodal YouTube Video Transcription (Teachers & Admins only)
     const teacher = await verifyTeacherOrAdminRequester(req);
     if (!teacher) {
       return res.status(403).json({
-        error: 'Could not find YouTube captions. AI caption generation is restricted to teachers and admins only.',
+        error:
+          'YouTube blocked direct caption downloads from this server. Teacher or Admin access is required to run AI video transcription.',
       });
     }
-    const ai = getGeminiClient();
-    const prompt = `Generate a realistic 6-sentence timed English listening transcript for YouTube video ID "${videoId}".
-Context: Natural spoken ESL listening material.
-Format as JSON array with properties: start (float), end (float), text (string), speaker (optional string).`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.ARRAY,
-          items: {
-            type: Type.OBJECT,
-            properties: {
-              start: { type: Type.NUMBER },
-              end: { type: Type.NUMBER },
-              text: { type: Type.STRING },
-              speaker: { type: Type.STRING },
+    const ai = getGeminiClient();
+    const youtubeWatchUrl = `https://www.youtube.com/watch?v=${videoId}`;
+
+    // Build time windows (chunk at 180s when duration/trimEnd > 210s to prevent truncation on long videos)
+    const windows: Array<{ startOffset?: number; endOffset?: number }> = [];
+    if (effectiveEnd !== undefined && effectiveEnd - effectiveStart > 210) {
+      const MAX_CHUNKS = 10; // up to 30 minutes per import
+      let cursor = effectiveStart;
+      let count = 0;
+      while (cursor < effectiveEnd && count < MAX_CHUNKS) {
+        const nextEnd = Math.min(effectiveEnd, cursor + 180);
+        windows.push({ startOffset: cursor, endOffset: nextEnd });
+        cursor = nextEnd;
+        count++;
+      }
+    } else if (effectiveStart > 0 || effectiveEnd !== undefined) {
+      windows.push({
+        startOffset: effectiveStart > 0 ? effectiveStart : undefined,
+        endOffset: effectiveEnd,
+      });
+    } else {
+      windows.push({});
+    }
+
+    const allSegments: Array<{ start: number; end: number; text: string; speaker?: string }> = [];
+
+    for (const win of windows) {
+      const videoPart: any = {
+        fileData: { fileUri: youtubeWatchUrl },
+      };
+      if (win.startOffset !== undefined || win.endOffset !== undefined) {
+        videoPart.videoMetadata = {
+          ...(win.startOffset !== undefined ? { startOffset: `${win.startOffset}s` } : {}),
+          ...(win.endOffset !== undefined ? { endOffset: `${win.endOffset}s` } : {}),
+        };
+      }
+
+      const rangeHint =
+        win.startOffset !== undefined && win.endOffset !== undefined
+          ? `Focus strictly on the segment from ${win.startOffset}s to ${win.endOffset}s and use absolute timestamps from the start of the video.`
+          : 'Use accurate absolute timestamps in seconds from the start of the video.';
+
+      const response = await generateWithRetry(ai, {
+        model: 'gemini-4-hydrogen',
+        contents: [
+          videoPart,
+          {
+            text: `Listen carefully to the actual spoken audio in this YouTube video and transcribe what is genuinely spoken verbatim into timed caption segments.
+Rules:
+- Transcribe ONLY words actually spoken in the video; never invent or summarize dialogue.
+- Keep each caption line concise (1 natural sentence or ~4 to 9 seconds).
+- ${rangeHint}
+- Set "speaker" only when a specific speaker name/role is clearly identifiable; otherwise omit it or leave it empty.
+- If there is no spoken speech in this segment, return an empty JSON array [].`,
+          },
+        ],
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                start: { type: Type.NUMBER },
+                end: { type: Type.NUMBER },
+                text: { type: Type.STRING },
+                speaker: { type: Type.STRING },
+              },
+              required: ['start', 'end', 'text'],
             },
-            required: ['start', 'end', 'text'],
           },
         },
-      },
-    });
+      });
 
-    const parsed = parseGeminiJson<any[]>(response.text, []);
-    const formatted = (Array.isArray(parsed) ? parsed : []).map((c: any, idx: number) => ({
+      const parsed = parseGeminiJson<any[]>(response.text, []);
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          const text = typeof item?.text === 'string' ? item.text.trim() : '';
+          if (!text) continue;
+          const rawStart = Number(item?.start);
+          const rawEnd = Number(item?.end);
+          const start = Number.isFinite(rawStart) ? Math.max(0, Math.round(rawStart * 10) / 10) : 0;
+          const end = Number.isFinite(rawEnd)
+            ? Math.max(start + 0.5, Math.round(rawEnd * 10) / 10)
+            : Math.round((start + 4) * 10) / 10;
+
+          const rawSpeaker = typeof item?.speaker === 'string' ? item.speaker.trim() : '';
+          const speaker =
+            rawSpeaker && !['speaker', 'unknown', 'none', 'n/a'].includes(rawSpeaker.toLowerCase())
+              ? rawSpeaker
+              : undefined;
+
+          allSegments.push({ start, end, text, speaker });
+        }
+      }
+    }
+
+    if (allSegments.length === 0) {
+      return res.status(422).json({
+        error:
+          'No spoken dialogue was detected in this YouTube video segment. If this video has instrumental audio only, you can type or upload captions manually.',
+      });
+    }
+
+    allSegments.sort((a, b) => a.start - b.start);
+    const formatted = allSegments.map((seg, idx) => ({
       id: `yt-cap-${idx + 1}`,
-      start: c.start !== undefined ? c.start : idx * 8,
-      end: c.end !== undefined ? c.end : (idx + 1) * 8,
-      text: c.text,
-      speaker:
-        typeof c.speaker === 'string' && c.speaker.trim() && c.speaker.trim().toLowerCase() !== 'speaker'
-          ? c.speaker.trim()
-          : undefined,
+      start: seg.start,
+      end: seg.end,
+      text: seg.text,
+      ...(seg.speaker ? { speaker: seg.speaker } : {}),
     }));
 
-    return res.json({ success: true, source: 'gemini_enhanced', captions: formatted });
+    return res.json({
+      success: true,
+      source: 'gemini_youtube_transcription',
+      captions: formatted,
+    });
   } catch (err: any) {
     console.error('Error in /api/youtube/transcript:', err);
-    // Guarantee response with fallback so the frontend NEVER hangs
-    res.json({
-      success: true,
-      source: 'fallback',
-      captions: [
-        { id: 'fb-1', start: 0, end: 7.5, text: 'Welcome to this listening comprehension segment.' },
-        { id: 'fb-2', start: 8.0, end: 15.0, text: 'Please pay close attention to the main points and vocabulary.' },
-        { id: 'fb-3', start: 15.5, end: 23.0, text: 'Notice how the speaker emphasizes key details throughout the dialogue.' },
-      ],
-    });
+    const { status, message } = formatGeminiError(
+      err,
+      'Failed to import or transcribe YouTube captions.'
+    );
+    return res.status(status).json({ error: message });
   }
 });
 
