@@ -201,16 +201,11 @@ export const LiveClassroomStudent: React.FC<LiveClassroomStudentProps> = ({
           <div className="p-3 bg-amber-500 text-slate-950 rounded-xl shrink-0">
             <Cast className="w-6 h-6 animate-pulse" />
           </div>
-          <div className="space-y-0.5">
-            <div className="text-xs font-bold text-amber-900 uppercase tracking-wide flex items-center gap-2">
-              <span>Watch Video on Teacher's Screen</span>
-              <span className="px-2 py-0.5 bg-amber-200 text-amber-950 rounded text-[10px] font-mono font-bold">
-                Time: {formattedTime}
-              </span>
-            </div>
-            <p className="text-xs text-slate-700 leading-relaxed font-medium">
-              Please look at the video that your teacher is sharing through Google Meet or Zoom. Answer each listening checkpoint question on this device as you follow along!
-            </p>
+          <div className="text-xs font-bold text-amber-900 uppercase tracking-wide flex items-center gap-2">
+            <span>Watch Video on Teacher's Screen</span>
+            <span className="px-2 py-0.5 bg-amber-200 text-amber-950 rounded text-[10px] font-mono font-bold">
+              Time: {formattedTime}
+            </span>
           </div>
         </div>
       ) : (
@@ -307,7 +302,7 @@ export const LiveClassroomStudent: React.FC<LiveClassroomStudentProps> = ({
                 <BookOpen className="w-4 h-4 text-amber-600" />
                 <span>Live Interactive Captions</span>
               </div>
-              {session?.allowStudentCaptions ? (
+              {session?.allowStudentCaptions && (
                 <button
                   type="button"
                   onClick={() => setShowCaptions(!showCaptions)}
@@ -315,11 +310,6 @@ export const LiveClassroomStudent: React.FC<LiveClassroomStudentProps> = ({
                 >
                   {showCaptions ? 'Hide Captions' : 'Show Captions'}
                 </button>
-              ) : (
-                <span className="text-[11px] font-semibold text-rose-600 flex items-center gap-1">
-                  <Lock className="w-3 h-3" />
-                  <span>Locked by Teacher</span>
-                </span>
               )}
             </div>
 
@@ -329,9 +319,6 @@ export const LiveClassroomStudent: React.FC<LiveClassroomStudentProps> = ({
                   <Lock className="w-5 h-5" />
                 </div>
                 <div className="text-xs font-bold text-slate-800">Captions Disabled by Teacher</div>
-                <p className="text-[11px] text-slate-500 max-w-xs mx-auto leading-relaxed">
-                  The teacher has disabled subtitles for this live listening practice. Please focus your attention on listening.
-                </p>
               </div>
             ) : showCaptions ? (
               <InteractiveCaptions

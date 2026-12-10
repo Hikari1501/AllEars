@@ -10,7 +10,6 @@ import {
   Sparkles,
   ArrowRight,
   Clock,
-  Layers,
   Check,
   Lock,
   Unlock,
@@ -258,14 +257,9 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
     <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden flex flex-col h-full max-h-[calc(100vh-140px)]">
       {/* Top Header */}
       <div className="p-4 border-b border-slate-200 bg-slate-50/80 sticky top-0 z-20 backdrop-blur-xs flex items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <HelpCircle className="w-4 h-4 text-amber-600" />
-            <h3 className="text-sm font-bold text-slate-900 tracking-tight">Questions & Tasks</h3>
-          </div>
-          <p className="text-[11px] text-slate-500 mt-0.5">
-            Answer checkpoints as video plays or at your own pace
-          </p>
+        <div className="flex items-center gap-2">
+          <HelpCircle className="w-4 h-4 text-amber-600" />
+          <h3 className="text-sm font-bold text-slate-900 tracking-tight">Questions & Tasks</h3>
         </div>
 
         <div className="flex items-center gap-2">
@@ -365,8 +359,8 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                         Q{idx + 1}
                       </span>
 
-                      {/* Timestamp Badge or General Badge */}
-                      {isTimestamped ? (
+                      {/* Timestamp Badge */}
+                      {isTimestamped && (
                         <button
                           type="button"
                           onClick={() => {
@@ -384,11 +378,6 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                           <Clock className="w-3 h-3" />
                           <span>At {timeStr}</span>
                         </button>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                          <Layers className="w-3 h-3" />
-                          <span>Whole Video / General</span>
-                        </span>
                       )}
 
                       <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wide">
@@ -1028,12 +1017,8 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                             )}
                           </div>
 
-                          {/* Granular Word-by-Word Check for Fill-in-the-Blank */}
                           {showCloseEndedWordDiff && closeEndedAnalysis && (
                             <div className="space-y-1.5 pt-0.5">
-                              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                                Word-by-Word Check
-                              </div>
                               <div className="flex flex-wrap items-center gap-1.5 p-2 rounded-lg bg-white/90 border border-slate-200/80">
                                 {closeEndedAnalysis.tokens.map((tok, tIdx) => (
                                   <span
@@ -1151,23 +1136,15 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                       );
                     })()}
 
-                  {/* Key / Answer Breakdown (Displayed BELOW Correct / Needs Review box once Key is revealed) */}
                   {canShowCorrectAnswer && q.type === 'close_ended' && (
-                    <div className="mt-2.5 p-2.5 rounded-xl bg-emerald-50 border-2 border-emerald-400 text-xs text-emerald-950 flex items-center justify-between gap-2 flex-wrap shadow-2xs animate-in fade-in">
-                      <div className="flex items-center gap-2">
-                        <KeyRound className="w-4 h-4 text-emerald-700 shrink-0" />
-                        <span>
-                          Key:{' '}
-                          <strong className="font-mono text-sm underline decoration-emerald-500 font-bold">
-                            {q.correctAnswer}
-                          </strong>
-                        </span>
-                      </div>
-                      {existingAnswer && !existingAnswer.isCorrect && (
-                        <span className="text-[11px] text-rose-800 font-mono bg-rose-100 px-2 py-0.5 rounded border border-rose-200">
-                          You typed: "{String(existingAnswer.answer)}"
-                        </span>
-                      )}
+                    <div className="mt-2.5 p-2.5 rounded-xl bg-emerald-50 border-2 border-emerald-400 text-xs text-emerald-950 flex items-center gap-2 flex-wrap shadow-2xs animate-in fade-in">
+                      <KeyRound className="w-4 h-4 text-emerald-700 shrink-0" />
+                      <span>
+                        Key:{' '}
+                        <strong className="font-mono text-sm underline decoration-emerald-500 font-bold">
+                          {q.correctAnswer}
+                        </strong>
+                      </span>
                     </div>
                   )}
 

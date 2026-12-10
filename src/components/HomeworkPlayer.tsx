@@ -13,7 +13,6 @@ import {
 import { calculateTotalMaxPoints } from '../utils/scoring';
 import {
   CheckCircle2,
-  Award,
   ArrowLeft,
   Check,
   PauseCircle,
@@ -228,22 +227,6 @@ export const HomeworkPlayer: React.FC<HomeworkPlayerProps> = ({
             />
             <span>Auto-Pause at Questions: {autoPauseAtQuestions ? 'ON' : 'OFF'}</span>
           </button>
-
-          <div className="text-right">
-            <div className="text-[11px] uppercase tracking-wider font-bold text-slate-400">
-              Questions Completed
-            </div>
-            <div className="text-sm font-bold text-slate-800 font-mono">
-              {answeredQuestionIds.size} / {lesson.questions.length}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 px-3.5 py-1.5 bg-amber-500 text-slate-950 rounded-xl font-mono font-bold text-sm shadow-xs">
-            <Award className="w-4 h-4" />
-            <span>
-              {totalPointsEarned} / {maxPossiblePoints} pts
-            </span>
-          </div>
 
           {answeredQuestionIds.size === lesson.questions.length && (
             <button

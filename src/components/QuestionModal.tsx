@@ -623,9 +623,6 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
                   !isAnswerCorrect &&
                   closeEndedAnalysis.tokens.length > 0 && (
                     <div className="pt-2 border-t border-black/5 space-y-1.5">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                        Word-by-Word Check
-                      </div>
                       <div className="flex flex-wrap items-center gap-1.5 p-2 rounded-lg bg-white/90 border border-slate-200/80">
                         {closeEndedAnalysis.tokens.map((tok, tIdx) => (
                           <span
@@ -673,20 +670,12 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
             );
           })()}
 
-          {/* Key Box displayed below the Correct / Needs Review box */}
           {canShowKey && question.type === 'close_ended' && (
-            <div className="p-3 rounded-xl bg-emerald-50 border-2 border-emerald-400 text-xs text-emerald-950 flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-2">
-                <KeyRound className="w-4 h-4 text-emerald-700 shrink-0" />
-                <span>
-                  Key: <strong className="font-mono text-sm underline decoration-emerald-500 font-bold">{question.correctAnswer}</strong>
-                </span>
-              </div>
-              {!isAnswerCorrect && (
-                <span className="text-[11px] text-rose-800 font-mono bg-rose-100 px-2 py-0.5 rounded border border-rose-200">
-                  You typed: "{textInput.trim()}"
-                </span>
-              )}
+            <div className="p-3 rounded-xl bg-emerald-50 border-2 border-emerald-400 text-xs text-emerald-950 flex items-center gap-2 flex-wrap">
+              <KeyRound className="w-4 h-4 text-emerald-700 shrink-0" />
+              <span>
+                Key: <strong className="font-mono text-sm underline decoration-emerald-500 font-bold">{question.correctAnswer}</strong>
+              </span>
             </div>
           )}
 

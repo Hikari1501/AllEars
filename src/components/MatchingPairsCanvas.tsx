@@ -167,40 +167,27 @@ export const MatchingPairsCanvas: React.FC<MatchingPairsCanvasProps> = ({
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between text-[11px] text-slate-500 font-semibold px-1">
-        <span>
-          {selectedLeft ? (
-            <span className="text-amber-800 font-bold animate-pulse">
-              ➔ Click a match on the right for "{selectedLeft}"
-            </span>
-          ) : uniqueDistractors.length > 0 ? (
-            'Click an item on the left, then click its match on the right (extra distractors exist):'
-          ) : (
-            'Click an item on the left, then click its match on the right:'
-          )}
-        </span>
-        {Object.keys(currentSelections).length > 0 && !disabled && (
-          <div className="flex items-center gap-3">
-            <span className="text-[10px] text-slate-400 font-mono">
-              {Object.keys(currentSelections).length}/{pairs.length} connected
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedLeft(null);
-                Object.keys(currentSelections).forEach((leftKey) => {
-                  onPairMatch(leftKey, '');
-                });
-              }}
-              className="text-[10px] text-slate-500 hover:text-rose-600 font-bold flex items-center gap-1 transition-colors cursor-pointer"
-              title="Reset all lines"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span>Reset</span>
-            </button>
-          </div>
-        )}
-      </div>
+      {Object.keys(currentSelections).length > 0 && !disabled && (
+        <div className="flex items-center justify-end gap-3 text-[11px] text-slate-500 font-semibold px-1">
+          <span className="text-[10px] text-slate-400 font-mono">
+            {Object.keys(currentSelections).length}/{pairs.length} connected
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedLeft(null);
+              Object.keys(currentSelections).forEach((leftKey) => {
+                onPairMatch(leftKey, '');
+              });
+            }}
+            className="text-[10px] text-slate-500 hover:text-rose-600 font-bold flex items-center gap-1 transition-colors cursor-pointer"
+            title="Reset all lines"
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>Reset</span>
+          </button>
+        </div>
+      )}
 
       {/* Main Matching Grid with SVG Connection Overlay */}
       <div ref={containerRef} className="relative p-2 sm:p-3 bg-slate-50/70 border border-slate-200 rounded-2xl select-none">
