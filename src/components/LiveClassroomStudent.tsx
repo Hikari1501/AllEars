@@ -536,7 +536,8 @@ export const LiveClassroomStudent: React.FC<LiveClassroomStudentProps> = ({
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     Shared Student Answer:
                   </div>
-                  {session.activeStudentResponse?.isCorrect !== undefined && (
+                  {session.activeStudentResponse?.isCorrect !== undefined &&
+                    session.activeStudentResponse?.questionType !== 'open_ended' && (
                     <span
                       className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                         session.activeStudentResponse.isCorrect

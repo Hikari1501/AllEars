@@ -564,19 +564,24 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
 
             const showOpenEndedWaiting = isOpenEnded && !isOpenEndedFeedbackAllowed;
 
-            const bannerStyle = showOpenEndedWaiting
-              ? 'bg-indigo-50/90 border-indigo-200 text-indigo-950'
-              : feedbackStatus.statusLevel === 'correct'
-              ? 'bg-emerald-50/90 border-emerald-300 text-emerald-950'
-              : feedbackStatus.statusLevel === 'almost'
-              ? 'bg-sky-50/90 border-sky-300 text-sky-950'
-              : 'bg-amber-50/90 border-amber-300 text-amber-950';
+            const bannerStyle =
+              showOpenEndedWaiting || feedbackStatus.statusLevel === 'submitted'
+                ? 'bg-indigo-50/90 border-indigo-200 text-indigo-950'
+                : feedbackStatus.statusLevel === 'correct'
+                ? 'bg-emerald-50/90 border-emerald-300 text-emerald-950'
+                : feedbackStatus.statusLevel === 'almost'
+                ? 'bg-sky-50/90 border-sky-300 text-sky-950'
+                : 'bg-amber-50/90 border-amber-300 text-amber-950';
 
             return (
               <div className={`p-3.5 rounded-xl border text-xs space-y-2 ${bannerStyle}`}>
                 <div className="flex items-center justify-between gap-2 font-bold">
                   <div className="flex items-center gap-1.5 text-sm">
-                    {feedbackStatus.statusLevel === 'correct' ? (
+                    {feedbackStatus.statusLevel === 'submitted' ? (
+                      <span className="text-indigo-900 font-extrabold">
+                        {feedbackStatus.statusLabel}
+                      </span>
+                    ) : feedbackStatus.statusLevel === 'correct' ? (
                       <>
                         <CheckCircle2 className="w-4 h-4 text-emerald-600 stroke-[2.5]" />
                         <span className="text-emerald-900 font-extrabold">

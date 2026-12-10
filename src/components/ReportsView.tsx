@@ -510,9 +510,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                             {idx + 1}. {q.prompt}
                           </span>
                           {q.type === 'open_ended' ? (
-                            <span className="flex items-center gap-1 font-semibold text-indigo-700">
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              <span>Submitted · Ungraded</span>
+                            <span className="font-semibold text-indigo-700">
+                              Submitted · Ungraded
                             </span>
                           ) : (
                             <span
@@ -594,7 +593,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       <div
                         key={q.id}
                         className={`p-4 rounded-xl border text-xs space-y-2 ${
-                          isCorrect ? 'bg-emerald-50/40 border-emerald-200' : 'bg-slate-50 border-slate-200'
+                          q.type === 'open_ended'
+                            ? 'bg-indigo-50/40 border-indigo-200'
+                            : isCorrect
+                            ? 'bg-emerald-50/40 border-emerald-200'
+                            : 'bg-slate-50 border-slate-200'
                         }`}
                       >
                         <div className="flex items-start justify-between gap-3">
@@ -602,9 +605,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                             {idx + 1}. {q.prompt}
                           </div>
                           {q.type === 'open_ended' ? (
-                            <div className="shrink-0 flex items-center gap-1 font-bold text-indigo-700">
-                              <CheckCircle2 className="w-4 h-4" />
-                              <span>Submitted · Ungraded</span>
+                            <div className="shrink-0 font-bold text-indigo-700">
+                              Submitted · Ungraded
                             </div>
                           ) : (
                             <div

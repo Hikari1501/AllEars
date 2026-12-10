@@ -1239,8 +1239,7 @@ export const LiveClassroomTeacher: React.FC<LiveClassroomTeacherProps> = ({
                                 <div className="text-right min-w-[75px]">
                                   {hasAnswered ? (
                                     inspectingQuestion.type === 'open_ended' ? (
-                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-50 text-indigo-800 rounded-lg font-bold text-[11px]">
-                                        <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600" />
+                                      <span className="inline-flex items-center px-2.5 py-1 bg-indigo-50 text-indigo-800 rounded-lg font-bold text-[11px]">
                                         <span>Submitted</span>
                                       </span>
                                     ) : record.isCorrect ? (

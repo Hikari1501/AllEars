@@ -408,10 +408,7 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                           }`}
                         >
                           {q.type === 'open_ended' ? (
-                            <>
-                              <CheckCircle2 className="w-3 h-3 text-indigo-600" />
-                              <span>Submitted</span>
-                            </>
+                            <span>Submitted</span>
                           ) : (existingAnswer.pointsEarned || 0) > 0 ? (
                             <>
                               <CheckCircle2 className="w-3 h-3 text-emerald-600" />
@@ -970,13 +967,14 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                         showAiFeedback
                     );
 
-                    const bannerStyle = showOpenEndedWaitingNote
-                      ? 'bg-indigo-50/80 border-indigo-200 text-indigo-950'
-                      : feedbackStatus.statusLevel === 'correct'
-                      ? 'bg-emerald-50/90 border-emerald-300 text-emerald-950'
-                      : feedbackStatus.statusLevel === 'almost'
-                      ? 'bg-sky-50/90 border-sky-300 text-sky-950'
-                      : 'bg-amber-50/90 border-amber-300 text-amber-950';
+                    const bannerStyle =
+                      showOpenEndedWaitingNote || feedbackStatus.statusLevel === 'submitted'
+                        ? 'bg-indigo-50/80 border-indigo-200 text-indigo-950'
+                        : feedbackStatus.statusLevel === 'correct'
+                        ? 'bg-emerald-50/90 border-emerald-300 text-emerald-950'
+                        : feedbackStatus.statusLevel === 'almost'
+                        ? 'bg-sky-50/90 border-sky-300 text-sky-950'
+                        : 'bg-amber-50/90 border-amber-300 text-amber-950';
 
                     return (
                       <>
@@ -989,7 +987,11 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                             }`}
                           >
                             <div className="flex items-center gap-1.5 text-sm">
-                              {feedbackStatus.statusLevel === 'correct' ? (
+                              {feedbackStatus.statusLevel === 'submitted' ? (
+                                <span className="text-indigo-900 font-extrabold">
+                                  {feedbackStatus.statusLabel}
+                                </span>
+                              ) : feedbackStatus.statusLevel === 'correct' ? (
                                 <>
                                   <CheckCircle2 className="w-4 h-4 text-emerald-600 stroke-[2.5]" />
                                   <span className="text-emerald-900 font-extrabold">

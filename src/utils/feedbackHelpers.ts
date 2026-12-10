@@ -7,7 +7,7 @@ export interface DiffWordToken {
   status: DiffTokenStatus;
 }
 
-export type FeedbackStatusLevel = 'correct' | 'almost' | 'keep_going' | 'needs_review';
+export type FeedbackStatusLevel = 'correct' | 'almost' | 'keep_going' | 'needs_review' | 'submitted';
 
 export interface CloseEndedFeedbackAnalysis {
   tokens: DiffWordToken[];
@@ -212,7 +212,7 @@ export function getQuestionFeedbackStatus(
   }
 
   if (question.type === 'open_ended') {
-    return { statusLevel: 'correct', statusLabel: 'Submitted' };
+    return { statusLevel: 'submitted', statusLabel: 'Submitted' };
   }
 
   if (question.type === 'close_ended') {
