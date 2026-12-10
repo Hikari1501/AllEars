@@ -384,41 +384,13 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
-                      {isAnswered && (
-                        <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold ${
-                            q.type === 'open_ended'
-                              ? 'bg-indigo-100 text-indigo-800'
-                              : (existingAnswer.pointsEarned || 0) > 0
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-rose-100 text-rose-800'
-                          }`}
-                        >
-                          {q.type === 'open_ended' ? (
-                            <span>Submitted</span>
-                          ) : (existingAnswer.pointsEarned || 0) > 0 ? (
-                            <>
-                              <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                              <span>
-                                +{existingAnswer.pointsEarned} / {getQuestionMaxPoints(q)} pts
-                              </span>
-                            </>
-                          ) : (
-                            <>
-                              <XCircle className="w-3 h-3 text-rose-600" />
-                              <span>0 / {getQuestionMaxPoints(q)} pts</span>
-                            </>
-                          )}
-                        </span>
-                      )}
-
-                      {isActive && (
+                    {isActive && (
+                      <div className="flex items-center gap-1.5">
                         <span className="px-2 py-0.5 bg-amber-600 text-white rounded text-[9px] font-black uppercase tracking-wider animate-pulse">
                           Checkpoint Active
                         </span>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Active Question Audio Controls: Rewind & Continue */}
@@ -947,55 +919,66 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                         ? 'bg-sky-50/90 border-sky-300 text-sky-950'
                         : 'bg-amber-50/90 border-amber-300 text-amber-950';
 
-                    if (isOpenEnded && !hasDetails) {
-                      return null;
-                    }
-
                     return (
                       <>
                         <div
                           className={`mt-3 p-3.5 rounded-xl border text-xs space-y-2.5 animate-in fade-in shadow-2xs ${bannerStyle}`}
                         >
-                          {!isOpenEnded && (
-                            <div
-                              className={`font-bold flex items-center justify-between gap-2 ${
-                                hasDetails ? 'border-b border-black/5 pb-2' : ''
-                              }`}
-                            >
-                              <div className="flex items-center gap-1.5 text-sm">
-                                {feedbackStatus.statusLevel === 'submitted' ? (
-                                  <span className="text-indigo-900 font-extrabold">
-                                    {feedbackStatus.statusLabel}
-                                  </span>
-                                ) : feedbackStatus.statusLevel === 'correct' ? (
+                          <div
+                            className={`font-bold flex items-center justify-between gap-2 ${
+                              hasDetails ? 'border-b border-black/5 pb-2' : ''
+                            }`}
+                          >
+                            <div className="flex items-center gap-1.5 text-sm">
+                              {feedbackStatus.statusLevel === 'submitted' ? (
+                                <span className="text-indigo-900 font-extrabold">
+                                  {feedbackStatus.statusLabel}
+                                </span>
+                              ) : feedbackStatus.statusLevel === 'correct' ? (
+                                <>
+                                  <CheckCircle2 className="w-4 h-4 text-emerald-600 stroke-[2.5]" />
                                   <span className="text-emerald-900 font-extrabold">
                                     {feedbackStatus.statusLabel}
                                   </span>
-                                ) : feedbackStatus.statusLevel === 'almost' ? (
-                                  <>
-                                    <Sparkles className="w-4 h-4 text-sky-600 stroke-[2.5]" />
-                                    <span className="text-sky-900 font-extrabold">
-                                      {feedbackStatus.statusLabel}
-                                    </span>
-                                  </>
-                                ) : feedbackStatus.statusLevel === 'keep_going' ? (
-                                  <>
-                                    <Sparkles className="w-4 h-4 text-amber-600 stroke-[2.5]" />
-                                    <span className="text-amber-900 font-extrabold">
-                                      {feedbackStatus.statusLabel}
-                                    </span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <XCircle className="w-4 h-4 text-rose-600 stroke-[2.5]" />
-                                    <span className="text-rose-900 font-extrabold">
-                                      {feedbackStatus.statusLabel}
-                                    </span>
-                                  </>
-                                )}
-                              </div>
+                                </>
+                              ) : feedbackStatus.statusLevel === 'almost' ? (
+                                <>
+                                  <Sparkles className="w-4 h-4 text-sky-600 stroke-[2.5]" />
+                                  <span className="text-sky-900 font-extrabold">
+                                    {feedbackStatus.statusLabel}
+                                  </span>
+                                </>
+                              ) : feedbackStatus.statusLevel === 'keep_going' ? (
+                                <>
+                                  <Sparkles className="w-4 h-4 text-amber-600 stroke-[2.5]" />
+                                  <span className="text-amber-900 font-extrabold">
+                                    {feedbackStatus.statusLabel}
+                                  </span>
+                                </>
+                              ) : (
+                                <>
+                                  <XCircle className="w-4 h-4 text-rose-600 stroke-[2.5]" />
+                                  <span className="text-rose-900 font-extrabold">
+                                    {feedbackStatus.statusLabel}
+                                  </span>
+                                </>
+                              )}
                             </div>
-                          )}
+                            {q.type !== 'open_ended' && (
+                              <span
+                                className={`font-mono font-bold text-xs px-2 py-0.5 rounded border ${
+                                  (existingAnswer.pointsEarned || 0) > 0
+                                    ? 'bg-emerald-100/80 border-emerald-300 text-emerald-900'
+                                    : 'bg-rose-100/80 border-rose-200 text-rose-800'
+                                }`}
+                              >
+                                {(existingAnswer.pointsEarned || 0) > 0
+                                  ? `+${existingAnswer.pointsEarned}`
+                                  : '0'}{' '}
+                                / {getQuestionMaxPoints(q)} pts
+                              </span>
+                            )}
+                          </div>
 
                           {showCloseEndedWordDiff && closeEndedAnalysis && (
                             <div className="space-y-1.5 pt-0.5">
