@@ -573,9 +573,13 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
                 ? 'bg-sky-50/90 border-sky-300 text-sky-950'
                 : 'bg-amber-50/90 border-amber-300 text-amber-950';
 
+            if (isOpenEnded && !showOpenEndedWaiting && !directionalExplanation?.trim()) {
+              return null;
+            }
+
             return (
               <div className={`p-3.5 rounded-xl border text-xs space-y-2 ${bannerStyle}`}>
-                {!showOpenEndedWaiting && (
+                {!isOpenEnded && (
                   <div className="flex items-center justify-between gap-2 font-bold">
                     <div className="flex items-center gap-1.5 text-sm">
                       {feedbackStatus.statusLevel === 'submitted' ? (
@@ -659,7 +663,7 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
                 )}
 
                 {directionalExplanation && directionalExplanation.trim() && (
-                  <div className="pt-2 border-t border-black/5 space-y-1">
+                  <div className={isOpenEnded ? 'space-y-1' : 'pt-2 border-t border-black/5 space-y-1'}>
                     <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                       {isOpenEnded ? 'Suggested Answer' : 'Teacher Explanation'}
                     </div>

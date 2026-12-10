@@ -349,6 +349,17 @@ export const LiveClassroomStudent: React.FC<LiveClassroomStudentProps> = ({
             currentActiveQuestionId={session?.autoPauseAtCheckpoints !== false ? (session?.currentQuestionId || null) : null}
             answers={myAnswers}
             onAnswerSubmit={handleStudentSubmit}
+            onTipSeek={
+              session?.allowStudentVideo
+                ? (seconds) =>
+                    setSeekTriggerTime({
+                      time: seconds,
+                      nonce: Date.now(),
+                      allowJump: true,
+                      autoPlay: true,
+                    })
+                : undefined
+            }
             isLiveMode={true}
             revealedFeedbackForQuestionId={session?.revealedFeedbackForQuestionId || null}
             revealedKeyQuestionIds={session?.revealedKeyQuestionIds || []}

@@ -522,7 +522,7 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                                     const isLockedAhead = Boolean(
                                       !isLiveMode && preventSkipping && ts > maxWatchedTime + 1
                                     );
-                                    const jumpHandler = !isLiveMode ? (onTipSeek || onSeek) : undefined;
+                                    const jumpHandler = onTipSeek || onSeek;
                                     if (!jumpHandler) {
                                       return (
                                         <span
@@ -947,12 +947,16 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                         ? 'bg-sky-50/90 border-sky-300 text-sky-950'
                         : 'bg-amber-50/90 border-amber-300 text-amber-950';
 
+                    if (isOpenEnded && !hasDetails) {
+                      return null;
+                    }
+
                     return (
                       <>
                         <div
                           className={`mt-3 p-3.5 rounded-xl border text-xs space-y-2.5 animate-in fade-in shadow-2xs ${bannerStyle}`}
                         >
-                          {!showOpenEndedWaitingNote && (
+                          {!isOpenEnded && (
                             <div
                               className={`font-bold flex items-center justify-between gap-2 ${
                                 hasDetails ? 'border-b border-black/5 pb-2' : ''
@@ -964,12 +968,9 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                                     {feedbackStatus.statusLabel}
                                   </span>
                                 ) : feedbackStatus.statusLevel === 'correct' ? (
-                                  <>
-                                    <CheckCircle2 className="w-4 h-4 text-emerald-600 stroke-[2.5]" />
-                                    <span className="text-emerald-900 font-extrabold">
-                                      {feedbackStatus.statusLabel}
-                                    </span>
-                                  </>
+                                  <span className="text-emerald-900 font-extrabold">
+                                    {feedbackStatus.statusLabel}
+                                  </span>
                                 ) : feedbackStatus.statusLevel === 'almost' ? (
                                   <>
                                     <Sparkles className="w-4 h-4 text-sky-600 stroke-[2.5]" />
@@ -993,11 +994,6 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                                   </>
                                 )}
                               </div>
-                              {q.type !== 'open_ended' && (
-                                <span className="font-mono font-bold text-xs px-2 py-0.5 rounded bg-white/80 border border-slate-200 text-slate-800">
-                                  +{existingAnswer.pointsEarned} / {getQuestionMaxPoints(q)} pts
-                                </span>
-                              )}
                             </div>
                           )}
 
