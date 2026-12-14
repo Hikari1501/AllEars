@@ -38,7 +38,7 @@ interface StudentQuestionsPanelProps {
   onAnswerSubmit: (answer: StudentAnswer) => void;
   onRewind?: (seconds: number) => void;
   onSeek?: (timestamp: number) => void;
-  onTipSeek?: (timestamp: number) => void;
+  onTipSeek?: (timestamp: number, endTimestamp?: number) => void;
   onContinueWatching?: () => void;
   isLiveMode?: boolean;
   revealedFeedbackForQuestionId?: string | null;
@@ -240,14 +240,8 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
   const totalScore = Object.values(answers).reduce((sum, a) => sum + (a.pointsEarned || 0), 0);
   const maxScore = calculateTotalMaxPoints(questions);
 
-  // Group questions: general / no-pause questions come first, followed by timestamped questions
-  const orderedQuestions = useMemo(() => {
-    const general = questions.filter((q) => q.timestamp == null || q.timestamp < 0);
-    const timestamped = questions
-      .filter((q) => typeof q.timestamp === 'number' && q.timestamp >= 0)
-      .sort((a, b) => (a.timestamp as number) - (b.timestamp as number));
-    return [...general, ...timestamped];
-  }, [questions]);
+  // Preserve exact question order as added or reordered by the teacher
+  const orderedQuestions = questions;
 
   const hasBackgroundInfo = Boolean(
     backgroundInfoText?.trim() || backgroundInfoImageUrl?.trim()
@@ -540,7 +534,11 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                                             delete copy[q.id];
                                             return copy;
                                           });
-                                          jumpHandler(range.start);
+                                          if (onTipSeek) {
+                                            onTipSeek(range.start, range.end);
+                                          } else if (onSeek) {
+                                            onSeek(range.start);
+                                          }
                                         }}
                                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 font-mono text-[11px] font-bold transition-colors cursor-pointer shadow-2xs"
                                         title={`Jump video to ${formatSec(range.start)}`}

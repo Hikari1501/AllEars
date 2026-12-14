@@ -48,7 +48,7 @@ export const HomeworkPlayer: React.FC<HomeworkPlayerProps> = ({
   const [isCompleted, setIsCompleted] = useState(false);
   const [pauseTrigger, setPauseTrigger] = useState(0);
   const [seekTriggerTime, setSeekTriggerTime] = useState<
-    number | { time: number; nonce: number; allowJump?: boolean; autoPlay?: boolean } | undefined
+    number | { time: number; nonce: number; allowJump?: boolean; autoPlay?: boolean; stopAt?: number } | undefined
   >(undefined);
   const [showCaptions, setShowCaptions] = useState(true);
   const [autoPauseAtQuestions, setAutoPauseAtQuestions] = useState(true);
@@ -95,11 +95,17 @@ export const HomeworkPlayer: React.FC<HomeworkPlayerProps> = ({
     setSeekTriggerTime({ time: seconds, nonce: Date.now() });
   };
 
-  const handleTipSeek = (seconds: number) => {
+  const handleTipSeek = (seconds: number, endSeconds?: number) => {
     if (lesson.preventSkipping && seconds > maxWatchedTime + 1) {
       return;
     }
-    setSeekTriggerTime({ time: seconds, nonce: Date.now(), allowJump: false, autoPlay: true });
+    setSeekTriggerTime({
+      time: seconds,
+      nonce: Date.now(),
+      allowJump: false,
+      autoPlay: true,
+      stopAt: endSeconds && endSeconds > seconds ? endSeconds : undefined,
+    });
   };
 
   const handleTimeUpdate = (time: number) => {

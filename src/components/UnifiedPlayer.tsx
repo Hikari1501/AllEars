@@ -34,7 +34,7 @@ interface UnifiedPlayerProps {
   externalIsPlaying?: boolean;
   externalPlaybackSpeed?: number;
   pauseTrigger?: number;
-  seekTriggerTime?: number | { time: number; nonce: number; allowJump?: boolean; autoPlay?: boolean };
+  seekTriggerTime?: number | { time: number; nonce: number; allowJump?: boolean; autoPlay?: boolean; stopAt?: number };
   captions?: CaptionSegment[];
   difficultWords?: VocabEntry[];
   showCaptions?: boolean;
@@ -150,6 +150,9 @@ export const UnifiedPlayer: React.FC<UnifiedPlayerProps> = ({
   const ytPlayerRef = useRef<any>(null);
   const ytContainerId = useRef(`yt-player-${Math.random().toString(36).substring(2, 9)}`);
   const triggeredQuestionIds = useRef<Set<string>>(new Set());
+  const tipPauseAtRef = useRef<number | null>(null);
+  const isPlayingRef = useRef<boolean>(false);
+  const seekGuardRef = useRef<{ target: number; until: number } | null>(null);
 
   const effectiveStart = trimStart && trimStart > 0 ? trimStart : 0;
   const hasExplicitTrimEnd = typeof trimEnd === 'number' && trimEnd > effectiveStart;
@@ -254,9 +257,15 @@ export const UnifiedPlayer: React.FC<UnifiedPlayerProps> = ({
                   }, 350);
                 }
                 if (event.data === 1) {
+                  isPlayingRef.current = true;
                   setIsPlaying(true);
                 } else if (event.data === 2 || event.data === 0) {
+                  isPlayingRef.current = false;
                   setIsPlaying(false);
+                  if (event.data === 0) {
+                    triggeredQuestionIds.current.clear();
+                    tipPauseAtRef.current = null;
+                  }
                 }
               },
               onError: (event: any) => {
@@ -336,25 +345,46 @@ export const UnifiedPlayer: React.FC<UnifiedPlayerProps> = ({
           setMaxWatchedTime(t);
         }
 
-        // Check if any unanswered timestamped question falls on or before current time (if autoPauseAtCheckpoints is enabled)
-        if (autoPauseAtCheckpoints) {
-          questions.forEach((q) => {
-            if (typeof q.timestamp !== 'number' || q.timestamp < 0) return;
-            const isTriggered = triggeredQuestionIds.current.has(q.id);
-            const isAnswered = answeredQuestionIds.has(q.id);
+        const guard = seekGuardRef.current;
+        const isWaitingForSeekSettle = Boolean(
+          guard && Date.now() < guard.until && Math.abs(t - guard.target) > 2
+        );
+        if (guard && (Date.now() >= guard.until || Math.abs(t - guard.target) <= 2)) {
+          seekGuardRef.current = null;
+        }
 
-            if (!isTriggered && !isAnswered && Math.abs(t - q.timestamp) <= 0.6) {
-              triggeredQuestionIds.current.add(q.id);
-              handlePause();
-              onQuestionTrigger(q);
-            }
-          });
+        if (!isWaitingForSeekSettle) {
+          // Pause automatically at the end of a clicked hint timestamp range
+          if (tipPauseAtRef.current !== null && isPlayingRef.current && t >= tipPauseAtRef.current) {
+            tipPauseAtRef.current = null;
+            handlePause();
+          }
+
+          // Always pause when reaching embedded questions if Auto-Pause at Questions is ON (including on replay)
+          if (autoPauseAtCheckpoints && isPlayingRef.current) {
+            questions.forEach((q) => {
+              if (typeof q.timestamp !== 'number' || q.timestamp < 0) return;
+
+              // Reset trigger state once playback is clearly before the checkpoint so replay pauses again
+              if (t < q.timestamp - 0.8) {
+                triggeredQuestionIds.current.delete(q.id);
+                return;
+              }
+
+              const isTriggered = triggeredQuestionIds.current.has(q.id);
+              if (!isTriggered && Math.abs(t - q.timestamp) <= 0.6) {
+                triggeredQuestionIds.current.add(q.id);
+                handlePause();
+                onQuestionTrigger(q);
+              }
+            });
+          }
         }
       }
     }, 250);
 
     return () => clearInterval(timer);
-  }, [currentTime, maxWatchedTime, questions, answeredQuestionIds, mediaType, useFallbackPlayer, effectiveStart, effectiveEnd, hasExplicitTrimEnd, mediaDuration, autoPauseAtCheckpoints]);
+  }, [currentTime, maxWatchedTime, questions, mediaType, useFallbackPlayer, effectiveStart, effectiveEnd, hasExplicitTrimEnd, mediaDuration, autoPauseAtCheckpoints]);
 
   // External sync controls for live classroom
   useEffect(() => {
@@ -385,6 +415,7 @@ export const UnifiedPlayer: React.FC<UnifiedPlayerProps> = ({
       seekTo(effectiveStart);
     }
 
+    isPlayingRef.current = true;
     if (!useFallbackPlayer && mediaType === 'youtube' && ytPlayerRef.current && ytPlayerRef.current.playVideo) {
       ytPlayerRef.current.playVideo();
     } else if (mediaType === 'video' || useFallbackPlayer) {
@@ -396,6 +427,7 @@ export const UnifiedPlayer: React.FC<UnifiedPlayerProps> = ({
   }, [mediaType, useFallbackPlayer, currentTime, effectiveStart, effectiveEnd]);
 
   const handlePause = useCallback(() => {
+    isPlayingRef.current = false;
     if (!useFallbackPlayer && mediaType === 'youtube' && ytPlayerRef.current && ytPlayerRef.current.pauseVideo) {
       ytPlayerRef.current.pauseVideo();
     } else if (mediaType === 'video' || useFallbackPlayer) {
@@ -420,7 +452,11 @@ export const UnifiedPlayer: React.FC<UnifiedPlayerProps> = ({
         seekTo(seekTriggerTime);
       }
     } else if (seekTriggerTime.time >= 0) {
-      seekTo(seekTriggerTime.time, Boolean(seekTriggerTime.allowJump));
+      const nextStopAt =
+        typeof seekTriggerTime.stopAt === 'number' && seekTriggerTime.stopAt > seekTriggerTime.time
+          ? seekTriggerTime.stopAt
+          : null;
+      seekTo(seekTriggerTime.time, Boolean(seekTriggerTime.allowJump), nextStopAt);
       if (seekTriggerTime.autoPlay) {
         handlePlay();
       }
@@ -528,7 +564,7 @@ export const UnifiedPlayer: React.FC<UnifiedPlayerProps> = ({
     }
   };
 
-  const seekTo = (seconds: number, _allowJump = false) => {
+  const seekTo = (seconds: number, _allowJump = false, nextStopAt: number | null = null) => {
     let target =
       effectiveEnd > effectiveStart
         ? Math.max(effectiveStart, Math.min(seconds, effectiveEnd))
@@ -537,6 +573,19 @@ export const UnifiedPlayer: React.FC<UnifiedPlayerProps> = ({
     // Strictly enforce skip prevention in student mode (never allow skipping ahead beyond maxWatchedTime)
     if (preventSkipping && isStudent && target > maxWatchedTime + 1) {
       target = maxWatchedTime;
+    }
+
+    tipPauseAtRef.current = nextStopAt !== null && nextStopAt > target ? nextStopAt : null;
+    seekGuardRef.current = { target, until: Date.now() + 800 };
+
+    if (target <= effectiveStart + 0.2) {
+      triggeredQuestionIds.current.clear();
+    } else {
+      questions.forEach((q) => {
+        if (typeof q.timestamp === 'number' && q.timestamp >= 0 && target < q.timestamp - 0.8) {
+          triggeredQuestionIds.current.delete(q.id);
+        }
+      });
     }
 
     if (!useFallbackPlayer && mediaType === 'youtube' && ytPlayerRef.current && ytPlayerRef.current.seekTo) {
@@ -660,7 +709,12 @@ export const UnifiedPlayer: React.FC<UnifiedPlayerProps> = ({
             className="w-full h-full object-contain"
             playsInline
             onLoadedMetadata={(e) => reportDetectedDuration(e.currentTarget.duration)}
-            onEnded={() => setIsPlaying(false)}
+            onEnded={() => {
+              isPlayingRef.current = false;
+              setIsPlaying(false);
+              triggeredQuestionIds.current.clear();
+              tipPauseAtRef.current = null;
+            }}
             onClick={togglePlay}
           />
         )}
@@ -672,7 +726,12 @@ export const UnifiedPlayer: React.FC<UnifiedPlayerProps> = ({
               src={mediaUrl}
               preload="metadata"
               onLoadedMetadata={(e) => reportDetectedDuration(e.currentTarget.duration)}
-              onEnded={() => setIsPlaying(false)}
+              onEnded={() => {
+                isPlayingRef.current = false;
+                setIsPlaying(false);
+                triggeredQuestionIds.current.clear();
+                tipPauseAtRef.current = null;
+              }}
             />
             <div className="relative flex items-center justify-center w-24 h-24 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 mb-4 shadow-inner">
               <Music className={`w-10 h-10 ${isPlaying ? 'animate-bounce' : ''}`} />

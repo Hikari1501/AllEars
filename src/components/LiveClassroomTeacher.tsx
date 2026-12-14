@@ -285,13 +285,7 @@ export const LiveClassroomTeacher: React.FC<LiveClassroomTeacherProps> = ({
   const studentsList: LiveStudentData[] = session ? Object.values(session.students) : [];
   const totalStudents = studentsList.length;
 
-  const orderedQuestions = useMemo(() => {
-    const general = (lesson.questions || []).filter((q) => q.timestamp == null || q.timestamp < 0);
-    const timestamped = (lesson.questions || [])
-      .filter((q) => typeof q.timestamp === 'number' && q.timestamp >= 0)
-      .sort((a, b) => (a.timestamp as number) - (b.timestamp as number));
-    return [...general, ...timestamped];
-  }, [lesson.questions]);
+  const orderedQuestions = useMemo(() => lesson.questions || [], [lesson.questions]);
 
   const inspectingQuestion =
     orderedQuestions.find((q) => q.id === selectedQuestionId) ||

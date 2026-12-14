@@ -96,13 +96,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     ? Math.round(displayStudents.reduce((acc, s) => acc + s.percentage, 0) / totalAttendees)
     : 0;
 
-  const orderedQuestions = useMemo(() => {
-    const general = (lesson.questions || []).filter((q) => q.timestamp == null || q.timestamp < 0);
-    const timestamped = (lesson.questions || [])
-      .filter((q) => typeof q.timestamp === 'number' && q.timestamp >= 0)
-      .sort((a, b) => (a.timestamp as number) - (b.timestamp as number));
-    return [...general, ...timestamped];
-  }, [lesson.questions]);
+  const orderedQuestions = useMemo(() => lesson.questions || [], [lesson.questions]);
 
   // Calculate question accuracy for this session or aggregate
   const questionStats = orderedQuestions.map((q) => {

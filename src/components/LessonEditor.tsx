@@ -43,8 +43,7 @@ import {
   Edit3,
   Download,
   X,
-  ArrowUp,
-  ArrowDown,
+  GripVertical,
   Lightbulb,
   Layers,
   Copy,
@@ -58,15 +57,6 @@ interface LessonEditorProps {
   currentUser?: UserAccount;
   isTeacherOrAdmin?: boolean;
 }
-
-// Helper to sort questions: general / no-pause questions come first, followed by timestamped questions
-const sortLessonQuestions = (list: Question[]): Question[] => {
-  const general = list.filter((q) => q.timestamp == null || q.timestamp < 0);
-  const timestamped = list
-    .filter((q) => typeof q.timestamp === 'number' && q.timestamp >= 0)
-    .sort((a, b) => (a.timestamp as number) - (b.timestamp as number));
-  return [...general, ...timestamped];
-};
 
 export const LessonEditor: React.FC<LessonEditorProps> = ({
   onSave,
@@ -138,10 +128,8 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
     ]
   );
 
-  // Questions list (general / no-pause questions first, then timestamped questions)
-  const [questions, setQuestions] = useState<Question[]>(() =>
-    sortLessonQuestions(initialLesson?.questions || [])
-  );
+  // Questions list (preserve exact added / reordered sequence)
+  const [questions, setQuestions] = useState<Question[]>(() => initialLesson?.questions || []);
 
   // Difficult words list
   const [difficultWords, setDifficultWords] = useState<VocabEntry[]>(
@@ -192,6 +180,8 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
   const [newQTimestampStr, setNewQTimestampStr] = useState<string>('00:15');
   const [editingQTimestampId, setEditingQTimestampId] = useState<string | null>(null);
   const [editingQTimestampStr, setEditingQTimestampStr] = useState<string>('');
+  const [draggedQuestionId, setDraggedQuestionId] = useState<string | null>(null);
+  const [dragOverQuestionId, setDragOverQuestionId] = useState<string | null>(null);
   const [newQType, setNewQType] = useState<QuestionType>('multiple_choice');
   const [newQPrompt, setNewQPrompt] = useState<string>('');
   const [newQOptions, setNewQOptions] = useState<string[]>([
@@ -217,7 +207,8 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
   const [newQTipStartInput, setNewQTipStartInput] = useState<string>('');
   const [newQTipEndInput, setNewQTipEndInput] = useState<string>('');
   const [tipTimestampError, setTipTimestampError] = useState<string | null>(null);
-  const [newQTipTranscriptInput, setNewQTipTranscriptInput] = useState<string>('');
+  const [newQTipTranscriptStartInput, setNewQTipTranscriptStartInput] = useState<string>('');
+  const [newQTipTranscriptEndInput, setNewQTipTranscriptEndInput] = useState<string>('');
   const [tipTranscriptFeedback, setTipTranscriptFeedback] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -1029,10 +1020,18 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
     syncEmbedTimestampFromTips(nextList, newQIsGeneral);
   };
 
-  // Find where a typed transcript section begins and ends, and add its timestamp range
+  // Find where typed starting and ending transcript lines occur and add their timestamp range
   const handleFindTimestampFromTranscript = () => {
-    const rawQuery = newQTipTranscriptInput.trim();
-    if (!rawQuery) return;
+    const rawStartQuery = newQTipTranscriptStartInput.trim();
+    const rawEndQuery = newQTipTranscriptEndInput.trim();
+    if (!rawStartQuery && !rawEndQuery) return;
+    if (!rawStartQuery && rawEndQuery) {
+      setTipTranscriptFeedback({
+        type: 'error',
+        message: 'Please enter the starting transcript line first.',
+      });
+      return;
+    }
     if (captions.length === 0) {
       setTipTranscriptFeedback({
         type: 'error',
@@ -1048,16 +1047,6 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
         .toLowerCase()
         .replace(/\s+/g, ' ')
         .trim();
-
-    const normQuery = normalizeForSearch(rawQuery);
-    const queryWords = normQuery.split(' ').filter(Boolean);
-    if (queryWords.length === 0) {
-      setTipTranscriptFeedback({
-        type: 'error',
-        message: 'Please enter a few words from the transcript.',
-      });
-      return;
-    }
 
     const sortedCaps = [...captions].sort((a, b) => a.start - b.start);
 
@@ -1081,31 +1070,56 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
       });
     });
 
-    let matchedStartSlot: (typeof wordMap)[number] | null = null;
-    let matchedEndSlot: (typeof wordMap)[number] | null = null;
+    const findSlotsForQuery = (
+      rawQuery: string,
+      minWordIdx = 0
+    ): {
+      startSlot: (typeof wordMap)[number];
+      endSlot: (typeof wordMap)[number];
+      startWordIndex: number;
+      endWordIndex: number;
+    } | null => {
+      const normQuery = normalizeForSearch(rawQuery);
+      const queryWords = normQuery.split(' ').filter(Boolean);
+      if (queryWords.length === 0) return null;
 
-    // 1. Exact contiguous word-sequence match across transcript
-    if (wordMap.length >= queryWords.length) {
-      for (let i = 0; i <= wordMap.length - queryWords.length; i++) {
-        let allMatch = true;
-        for (let j = 0; j < queryWords.length; j++) {
-          if (wordMap[i + j].word !== queryWords[j]) {
-            allMatch = false;
-            break;
+      const searchWordSequence = (fromIdx: number) => {
+        if (wordMap.length < queryWords.length) return null;
+        for (let i = Math.max(0, fromIdx); i <= wordMap.length - queryWords.length; i++) {
+          let allMatch = true;
+          for (let j = 0; j < queryWords.length; j++) {
+            if (wordMap[i + j].word !== queryWords[j]) {
+              allMatch = false;
+              break;
+            }
+          }
+          if (allMatch) {
+            return {
+              startSlot: wordMap[i],
+              endSlot: wordMap[i + queryWords.length - 1],
+              startWordIndex: i,
+              endWordIndex: i + queryWords.length - 1,
+            };
           }
         }
-        if (allMatch) {
-          matchedStartSlot = wordMap[i];
-          matchedEndSlot = wordMap[i + queryWords.length - 1];
-          break;
-        }
-      }
-    }
+        return null;
+      };
 
-    // 2. Fallback: Normalized substring match on joined caption string (handles partial leading/trailing words)
-    if (!matchedStartSlot) {
+      const exactFromMin = searchWordSequence(minWordIdx);
+      if (exactFromMin) return exactFromMin;
+      if (minWordIdx > 0) {
+        const exactAny = searchWordSequence(0);
+        if (exactAny) return exactAny;
+      }
+
+      // Fallback: Normalized substring match on joined caption string
       let cursor = 0;
-      const capRanges: Array<{ startOffset: number; endOffset: number; cap: CaptionSegment; normText: string }> = [];
+      const capRanges: Array<{
+        startOffset: number;
+        endOffset: number;
+        cap: CaptionSegment;
+        normText: string;
+      }> = [];
       const joinedParts: string[] = [];
       sortedCaps.forEach((cap) => {
         const normText = normalizeForSearch(cap.text);
@@ -1114,84 +1128,113 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
         const endOffset = startOffset + normText.length;
         capRanges.push({ startOffset, endOffset, cap, normText });
         joinedParts.push(normText);
-        cursor = endOffset + 1; // +1 for joining space
+        cursor = endOffset + 1;
       });
       const joinedText = joinedParts.join(' ');
       const foundPos = joinedText.indexOf(normQuery);
-      if (foundPos >= 0) {
-        const foundEndPos = foundPos + normQuery.length - 1;
-        const startRange =
-          capRanges.find((r) => foundPos >= r.startOffset && foundPos < r.endOffset) ||
-          capRanges.find((r) => r.endOffset >= foundPos);
-        const endRange =
-          capRanges.find((r) => foundEndPos >= r.startOffset && foundEndPos <= r.endOffset) ||
-          capRanges.filter((r) => r.startOffset <= foundEndPos).pop() ||
-          startRange;
+      if (foundPos < 0) return null;
 
-        if (startRange) {
-          const prefixWords = startRange.normText
-            .slice(0, Math.max(0, foundPos - startRange.startOffset))
-            .trim()
-            .split(/\s+/)
-            .filter(Boolean).length;
-          const totalStartWords = Math.max(1, startRange.normText.split(/\s+/).filter(Boolean).length);
-          matchedStartSlot = {
-            word: '',
-            cap: startRange.cap,
-            wordIdxInCap: prefixWords,
-            capWordCount: totalStartWords,
-          };
+      const foundEndPos = foundPos + normQuery.length - 1;
+      const startRange =
+        capRanges.find((r) => foundPos >= r.startOffset && foundPos < r.endOffset) ||
+        capRanges.find((r) => r.endOffset >= foundPos);
+      const endRange =
+        capRanges.find((r) => foundEndPos >= r.startOffset && foundEndPos <= r.endOffset) ||
+        capRanges.filter((r) => r.startOffset <= foundEndPos).pop() ||
+        startRange;
 
-          if (endRange) {
-            const endPrefixWords = endRange.normText
-              .slice(0, Math.max(0, foundEndPos - endRange.startOffset + 1))
-              .trim()
-              .split(/\s+/)
-              .filter(Boolean).length;
-            const totalEndWords = Math.max(1, endRange.normText.split(/\s+/).filter(Boolean).length);
-            matchedEndSlot = {
-              word: '',
-              cap: endRange.cap,
-              wordIdxInCap: Math.max(0, endPrefixWords - 1),
-              capWordCount: totalEndWords,
-            };
-          } else {
-            matchedEndSlot = matchedStartSlot;
-          }
-        }
+      if (!startRange) return null;
+
+      const prefixWords = startRange.normText
+        .slice(0, Math.max(0, foundPos - startRange.startOffset))
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean).length;
+      const totalStartWords = Math.max(1, startRange.normText.split(/\s+/).filter(Boolean).length);
+      const startSlot = {
+        word: '',
+        cap: startRange.cap,
+        wordIdxInCap: prefixWords,
+        capWordCount: totalStartWords,
+      };
+
+      let endSlot = startSlot;
+      if (endRange) {
+        const endPrefixWords = endRange.normText
+          .slice(0, Math.max(0, foundEndPos - endRange.startOffset + 1))
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean).length;
+        const totalEndWords = Math.max(1, endRange.normText.split(/\s+/).filter(Boolean).length);
+        endSlot = {
+          word: '',
+          cap: endRange.cap,
+          wordIdxInCap: Math.max(0, endPrefixWords - 1),
+          capWordCount: totalEndWords,
+        };
       }
-    }
 
-    if (!matchedStartSlot) {
+      return {
+        startSlot,
+        endSlot,
+        startWordIndex: 0,
+        endWordIndex: 0,
+      };
+    };
+
+    const computeSlotStartSec = (slot: (typeof wordMap)[number]) => {
+      const cap = slot.cap;
+      const capEnd = cap.end && cap.end >= cap.start ? cap.end : cap.start;
+      const segDur = Math.max(0, capEnd - cap.start);
+      let sec = cap.start;
+      if (segDur > 10 && slot.wordIdxInCap > 1 && slot.capWordCount > 0) {
+        sec = cap.start + (slot.wordIdxInCap / slot.capWordCount) * segDur;
+      }
+      return Math.max(0, Math.floor(sec));
+    };
+
+    const computeSlotEndSec = (slot: (typeof wordMap)[number]) => {
+      const cap = slot.cap;
+      const capEnd = cap.end && cap.end >= cap.start ? cap.end : cap.start;
+      const segDur = Math.max(0, capEnd - cap.start);
+      let sec = capEnd;
+      if (segDur > 10 && slot.capWordCount > 0 && slot.wordIdxInCap + 1 < slot.capWordCount) {
+        sec = cap.start + ((slot.wordIdxInCap + 1) / slot.capWordCount) * segDur;
+      }
+      return Math.max(0, Math.ceil(sec));
+    };
+
+    const startMatch = findSlotsForQuery(rawStartQuery, 0);
+    if (!startMatch) {
       setTipTranscriptFeedback({
         type: 'error',
-        message: `Could not find "${rawQuery}" in the lesson captions.`,
+        message: `Could not find starting line "${rawStartQuery}" in the lesson captions.`,
       });
       return;
     }
 
-    const startCap = matchedStartSlot.cap;
-    const startCapEnd = startCap.end && startCap.end >= startCap.start ? startCap.end : startCap.start;
-    const startSegDur = Math.max(0, startCapEnd - startCap.start);
-    let computedStart = startCap.start;
-    if (startSegDur > 10 && matchedStartSlot.wordIdxInCap > 1 && matchedStartSlot.capWordCount > 0) {
-      computedStart = startCap.start + (matchedStartSlot.wordIdxInCap / matchedStartSlot.capWordCount) * startSegDur;
-    }
-    const cleanStart = Math.max(0, Math.floor(computedStart));
+    const cleanStart = computeSlotStartSec(startMatch.startSlot);
+    let cleanEnd = Math.max(cleanStart, computeSlotEndSec(startMatch.endSlot));
 
-    const endSlot = matchedEndSlot || matchedStartSlot;
-    const endCap = endSlot.cap;
-    const endCapEnd = endCap.end && endCap.end >= endCap.start ? endCap.end : endCap.start;
-    const endSegDur = Math.max(0, endCapEnd - endCap.start);
-    let computedEnd = endCapEnd;
-    if (
-      endSegDur > 10 &&
-      endSlot.capWordCount > 0 &&
-      endSlot.wordIdxInCap + 1 < endSlot.capWordCount
-    ) {
-      computedEnd = endCap.start + ((endSlot.wordIdxInCap + 1) / endSlot.capWordCount) * endSegDur;
+    if (rawEndQuery) {
+      const endMatch = findSlotsForQuery(rawEndQuery, startMatch.startWordIndex);
+      if (!endMatch) {
+        setTipTranscriptFeedback({
+          type: 'error',
+          message: `Could not find ending line "${rawEndQuery}" in the lesson captions.`,
+        });
+        return;
+      }
+      const matchedEndSec = computeSlotEndSec(endMatch.endSlot);
+      if (matchedEndSec < cleanStart) {
+        setTipTranscriptFeedback({
+          type: 'error',
+          message: 'The ending transcript line appears before the starting transcript line.',
+        });
+        return;
+      }
+      cleanEnd = Math.max(cleanStart, matchedEndSec);
     }
-    const cleanEnd = Math.max(cleanStart, Math.ceil(computedEnd));
 
     const entry: TipTimestampRange =
       cleanEnd > cleanStart ? { start: cleanStart, end: cleanEnd } : { start: cleanStart };
@@ -1200,10 +1243,13 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
     setNewQTipTimestamps(nextList);
     syncEmbedTimestampFromTips(nextList, newQIsGeneral);
     setTipTimestampError(null);
-    setNewQTipTranscriptInput('');
+    setNewQTipTranscriptStartInput('');
+    setNewQTipTranscriptEndInput('');
     setTipTranscriptFeedback({
       type: 'success',
-      message: `Added ${formatTipTimestampRange(entry, formatSec)} matching "${startCap.text.slice(0, 65)}${startCap.text.length > 65 ? '...' : ''}"`,
+      message: `Added ${formatTipTimestampRange(entry, formatSec)} matching "${startMatch.startSlot.cap.text.slice(0, 65)}${
+        startMatch.startSlot.cap.text.length > 65 ? '...' : ''
+      }"`,
     });
   };
 
@@ -1217,7 +1263,8 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
     setNewQTipStartInput('');
     setNewQTipEndInput('');
     setTipTimestampError(null);
-    setNewQTipTranscriptInput('');
+    setNewQTipTranscriptStartInput('');
+    setNewQTipTranscriptEndInput('');
     setTipTranscriptFeedback(null);
     setNewQExplanationCorrect('');
     setNewQExplanationIncorrect('');
@@ -1254,7 +1301,8 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
     setNewQTipStartInput('');
     setNewQTipEndInput('');
     setTipTimestampError(null);
-    setNewQTipTranscriptInput('');
+    setNewQTipTranscriptStartInput('');
+    setNewQTipTranscriptEndInput('');
     setTipTranscriptFeedback(null);
     const hasSpecificExplanations =
       q.explanationCorrect !== undefined || q.explanationIncorrect !== undefined;
@@ -1345,10 +1393,10 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
 
     setQuestions((prev) => {
       const idx = prev.findIndex((item) => item.id === q.id);
-      if (idx === -1) return sortLessonQuestions([...prev, cloned]);
+      if (idx === -1) return [...prev, cloned];
       const copy = [...prev];
       copy.splice(idx + 1, 0, cloned);
-      return sortLessonQuestions(copy);
+      return copy;
     });
     setSuccessMessage('Question duplicated! You can now edit the copy.');
     setTimeout(() => setSuccessMessage(null), 3000);
@@ -1364,7 +1412,8 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
     setNewQTipStartInput('');
     setNewQTipEndInput('');
     setTipTimestampError(null);
-    setNewQTipTranscriptInput('');
+    setNewQTipTranscriptStartInput('');
+    setNewQTipTranscriptEndInput('');
     setTipTranscriptFeedback(null);
     setNewQExplanationCorrect('');
     setNewQExplanationIncorrect('');
@@ -1508,12 +1557,10 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
     questionData.points = getQuestionMaxPoints(questionData);
 
     if (editingQuestionId) {
-      setQuestions((prev) =>
-        sortLessonQuestions(prev.map((q) => (q.id === editingQuestionId ? questionData : q)))
-      );
+      setQuestions((prev) => prev.map((q) => (q.id === editingQuestionId ? questionData : q)));
       setSuccessMessage(`Updated question successfully!`);
     } else {
-      setQuestions((prev) => sortLessonQuestions([...prev, questionData]));
+      setQuestions((prev) => [...prev, questionData]);
       setSuccessMessage(`Added new question to lesson!`);
     }
     setTimeout(() => setSuccessMessage(null), 3000);
@@ -1527,30 +1574,29 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
 
   const handleSaveEditQTimestamp = (qId: string) => {
     const parsed = parseTimeToSeconds(editingQTimestampStr);
-    setQuestions((prev) =>
-      sortLessonQuestions(prev.map((q) => (q.id === qId ? { ...q, timestamp: parsed } : q)))
-    );
+    setQuestions((prev) => prev.map((q) => (q.id === qId ? { ...q, timestamp: parsed } : q)));
     setEditingQTimestampId(null);
   };
 
-  const handleMoveGeneralQuestion = (qId: string, direction: 'up' | 'down') => {
+  const handleDropQuestion = (targetQuestionId: string) => {
+    if (!draggedQuestionId || draggedQuestionId === targetQuestionId) {
+      setDraggedQuestionId(null);
+      setDragOverQuestionId(null);
+      return;
+    }
+
     setQuestions((prev) => {
-      const general = prev.filter((q) => q.timestamp == null || q.timestamp < 0);
-      const timestamped = prev.filter((q) => typeof q.timestamp === 'number' && q.timestamp >= 0);
-
-      const idx = general.findIndex((q) => q.id === qId);
-      if (idx === -1) return prev;
-      if (direction === 'up' && idx === 0) return prev;
-      if (direction === 'down' && idx === general.length - 1) return prev;
-
-      const newGeneral = [...general];
-      const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
-      const temp = newGeneral[idx];
-      newGeneral[idx] = newGeneral[targetIdx];
-      newGeneral[targetIdx] = temp;
-
-      return [...newGeneral, ...timestamped];
+      const fromIdx = prev.findIndex((q) => q.id === draggedQuestionId);
+      const toIdx = prev.findIndex((q) => q.id === targetQuestionId);
+      if (fromIdx === -1 || toIdx === -1) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(fromIdx, 1);
+      copy.splice(toIdx, 0, moved);
+      return copy;
     });
+
+    setDraggedQuestionId(null);
+    setDragOverQuestionId(null);
   };
 
   const handleCancelEditQTimestamp = () => {
@@ -2791,18 +2837,18 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
                         </div>
                       )}
 
-                      {/* Or locate timestamp range by typing a line from the transcript */}
-                      <div className="pt-1.5 space-y-1.5">
+                      {/* Or locate timestamp range by typing starting and ending lines from the transcript */}
+                      <div className="pt-1.5 space-y-2">
                         <label className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5">
                           <FileText className="w-3 h-3 text-indigo-600" />
-                          <span>Or enter a line from the transcript to auto-find its start & end timestamps:</span>
+                          <span>Or enter transcript lines to auto-find start & end timestamps:</span>
                         </label>
-                        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+                        <div className="space-y-1.5">
                           <input
                             type="text"
-                            value={newQTipTranscriptInput}
+                            value={newQTipTranscriptStartInput}
                             onChange={(e) => {
-                              setNewQTipTranscriptInput(e.target.value);
+                              setNewQTipTranscriptStartInput(e.target.value);
                               if (tipTranscriptFeedback) setTipTranscriptFeedback(null);
                             }}
                             onKeyDown={(e) => {
@@ -2811,17 +2857,35 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
                                 handleFindTimestampFromTranscript();
                               }
                             }}
-                            placeholder="Paste or type a line from the transcript..."
-                            className="flex-1 min-w-[200px] p-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-indigo-500 focus:outline-none"
+                            placeholder="Starting transcript line..."
+                            className="w-full p-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-indigo-500 focus:outline-none"
                           />
-                          <button
-                            type="button"
-                            onClick={handleFindTimestampFromTranscript}
-                            className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors shrink-0"
-                          >
-                            <Clock className="w-3 h-3 text-indigo-600" />
-                            <span>Find & Add Timestamp</span>
-                          </button>
+                          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+                            <input
+                              type="text"
+                              value={newQTipTranscriptEndInput}
+                              onChange={(e) => {
+                                setNewQTipTranscriptEndInput(e.target.value);
+                                if (tipTranscriptFeedback) setTipTranscriptFeedback(null);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleFindTimestampFromTranscript();
+                                }
+                              }}
+                              placeholder="Ending transcript line (optional, if answer spans multiple lines)..."
+                              className="flex-1 min-w-[200px] p-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-indigo-500 focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={handleFindTimestampFromTranscript}
+                              className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors shrink-0"
+                            >
+                              <Clock className="w-3 h-3 text-indigo-600" />
+                              <span>Find & Add Timestamp</span>
+                            </button>
+                          </div>
                         </div>
                         {tipTranscriptFeedback && (
                           <div
@@ -3421,17 +3485,54 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
                         if (isCurrentlyEditing) {
                           return <React.Fragment key={q.id}>{questionEditorCard}</React.Fragment>;
                         }
-                        const isGeneral = q.timestamp == null || q.timestamp < 0;
-                        const generalQuestions = questions.filter((item) => item.timestamp == null || item.timestamp < 0);
-                        const generalIdx = isGeneral ? generalQuestions.findIndex((item) => item.id === q.id) : -1;
-                        const canMoveUp = generalIdx > 0;
-                        const canMoveDown = generalIdx >= 0 && generalIdx < generalQuestions.length - 1;
+                        const isDragging = draggedQuestionId === q.id;
+                        const isDragOver = dragOverQuestionId === q.id && draggedQuestionId !== q.id;
 
                         return (
                           <div
                             key={q.id}
-                            className="p-4 rounded-xl border flex items-start justify-between gap-4 text-xs transition-all bg-slate-50 border-slate-200"
+                            draggable={editingQTimestampId !== q.id && !isAddingQuestion}
+                            onDragStart={(e) => {
+                              setDraggedQuestionId(q.id);
+                              e.dataTransfer.effectAllowed = 'move';
+                              e.dataTransfer.setData('text/plain', q.id);
+                            }}
+                            onDragOver={(e) => {
+                              e.preventDefault();
+                              e.dataTransfer.dropEffect = 'move';
+                              if (dragOverQuestionId !== q.id) {
+                                setDragOverQuestionId(q.id);
+                              }
+                            }}
+                            onDragLeave={() => {
+                              if (dragOverQuestionId === q.id) {
+                                setDragOverQuestionId(null);
+                              }
+                            }}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              handleDropQuestion(q.id);
+                            }}
+                            onDragEnd={() => {
+                              setDraggedQuestionId(null);
+                              setDragOverQuestionId(null);
+                            }}
+                            className={`p-4 rounded-xl border flex items-start justify-between gap-3 text-xs transition-all ${
+                              isDragOver
+                                ? 'bg-amber-50 border-amber-400 ring-2 ring-amber-400/50'
+                                : isDragging
+                                ? 'bg-slate-100 border-slate-300 opacity-60'
+                                : 'bg-slate-50 border-slate-200'
+                            }`}
                           >
+                            {questions.length > 1 && (
+                              <div
+                                className="pt-1 text-slate-400 hover:text-slate-600 cursor-grab active:cursor-grabbing shrink-0"
+                                aria-hidden="true"
+                              >
+                                <GripVertical className="w-4 h-4" />
+                              </div>
+                            )}
                       <div className="space-y-2 flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           {editingQTimestampId === q.id ? (
@@ -3661,40 +3762,8 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
                         )}
                       </div>
 
-                      {/* Question Card Actions: Reorder, Edit Content & Delete */}
+                      {/* Question Card Actions: Duplicate, Edit Content & Delete */}
                       <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
-                        {isGeneral && generalQuestions.length > 1 && (
-                          <div className="flex items-center bg-white border border-slate-200 rounded-lg p-0.5 shadow-2xs">
-                            <button
-                              type="button"
-                              onClick={() => handleMoveGeneralQuestion(q.id, 'up')}
-                              disabled={!canMoveUp}
-                              className={`p-1 rounded text-xs transition-colors ${
-                                canMoveUp
-                                  ? 'text-slate-700 hover:text-amber-900 hover:bg-amber-100 cursor-pointer'
-                                  : 'text-slate-300 cursor-not-allowed opacity-40'
-                              }`}
-                              title="Move General Question Up"
-                              aria-label="Move Up"
-                            >
-                              <ArrowUp className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleMoveGeneralQuestion(q.id, 'down')}
-                              disabled={!canMoveDown}
-                              className={`p-1 rounded text-xs transition-colors ${
-                                canMoveDown
-                                  ? 'text-slate-700 hover:text-amber-900 hover:bg-amber-100 cursor-pointer'
-                                  : 'text-slate-300 cursor-not-allowed opacity-40'
-                              }`}
-                              title="Move General Question Down"
-                              aria-label="Move Down"
-                            >
-                              <ArrowDown className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        )}
                         <button
                           type="button"
                           onClick={() => handleDuplicateQuestion(q)}

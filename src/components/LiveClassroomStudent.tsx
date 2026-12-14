@@ -37,7 +37,7 @@ export const LiveClassroomStudent: React.FC<LiveClassroomStudentProps> = ({
   const [localVideoTime, setLocalVideoTime] = useState(lesson.trimStart || 0);
   const [pauseTrigger, setPauseTrigger] = useState(0);
   const [seekTriggerTime, setSeekTriggerTime] = useState<
-    number | { time: number; nonce: number; allowJump?: boolean; autoPlay?: boolean } | undefined
+    number | { time: number; nonce: number; allowJump?: boolean; autoPlay?: boolean; stopAt?: number } | undefined
   >(undefined);
   const [selectedVideoVocab, setSelectedVideoVocab] = useState<VocabEntry | null>(null);
   const [savedWordKeys, setSavedWordKeys] = useState<Set<string>>(() => {
@@ -351,12 +351,13 @@ export const LiveClassroomStudent: React.FC<LiveClassroomStudentProps> = ({
             onAnswerSubmit={handleStudentSubmit}
             onTipSeek={
               session?.allowStudentVideo
-                ? (seconds) =>
+                ? (seconds, endSeconds) =>
                     setSeekTriggerTime({
                       time: seconds,
                       nonce: Date.now(),
                       allowJump: true,
                       autoPlay: true,
+                      stopAt: endSeconds && endSeconds > seconds ? endSeconds : undefined,
                     })
                 : undefined
             }
