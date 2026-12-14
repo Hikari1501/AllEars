@@ -36,6 +36,13 @@ export interface DragDropCategory {
   items: string[];
 }
 
+export interface TipTimestampRange {
+  start: number;
+  end?: number;
+}
+
+export type TipTimestampValue = number | TipTimestampRange;
+
 export interface Question {
   id: string;
   timestamp?: number | null; // in seconds; null/undefined for general whole-video questions
@@ -51,7 +58,7 @@ export interface Question {
   dragDropDistractors?: string[]; // Optional redundant distractor items that should not be dropped into any category
   imageUrl?: string; // Optional image URL attached to the question
   tip?: string; // Optional teacher tip/hint for students
-  tipTimestamps?: number[]; // Optional timestamps (seconds) pointing to where needed information lies
+  tipTimestamps?: TipTimestampValue[]; // Optional timestamp ranges/points pointing to where needed information lies
   explanation?: string; // Legacy fallback explanation
   explanationCorrect?: string; // Optional explanation shown when student answers correctly
   explanationIncorrect?: string; // Optional explanation shown when student answers incorrectly

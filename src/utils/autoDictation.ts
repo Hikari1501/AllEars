@@ -132,7 +132,10 @@ export function generateAutoDictationLesson(
       tip: `Listen closely around this segment (${spanLength} ${
         spanLength === 1 ? 'word' : 'words'
       } missing).`,
-      tipTimestamps: [cap.start],
+      tipTimestamps:
+        cap.end && cap.end > cap.start
+          ? [{ start: cap.start, end: cap.end }]
+          : [{ start: cap.start }],
       points: 10,
     };
   });

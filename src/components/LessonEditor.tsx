@@ -9,8 +9,14 @@ import {
   PartOfSpeech,
   DragDropCategory,
   UserAccount,
+  TipTimestampRange,
 } from '../types';
 import { getQuestionMaxPoints } from '../utils/scoring';
+import {
+  normalizeTipTimestamps,
+  formatTipTimestampRange,
+  getEmbedTimestampFromTips,
+} from '../utils/tipTimestamps';
 import {
   Plus,
   Trash2,
@@ -207,8 +213,10 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
   const [newQMatchingDistractorInput, setNewQMatchingDistractorInput] = useState<string>('');
   const [newQImageUrl, setNewQImageUrl] = useState<string>('');
   const [newQTip, setNewQTip] = useState<string>('');
-  const [newQTipTimestamps, setNewQTipTimestamps] = useState<number[]>([]);
-  const [newQTipTimestampInput, setNewQTipTimestampInput] = useState<string>('');
+  const [newQTipTimestamps, setNewQTipTimestamps] = useState<TipTimestampRange[]>([]);
+  const [newQTipStartInput, setNewQTipStartInput] = useState<string>('');
+  const [newQTipEndInput, setNewQTipEndInput] = useState<string>('');
+  const [tipTimestampError, setTipTimestampError] = useState<string | null>(null);
   const [newQTipTranscriptInput, setNewQTipTranscriptInput] = useState<string>('');
   const [tipTranscriptFeedback, setTipTranscriptFeedback] = useState<{
     type: 'success' | 'error';
@@ -973,22 +981,55 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
     setNewQDragDropDistractors((prev) => prev.filter((_, idx) => idx !== idxToRemove));
   };
 
+  const syncEmbedTimestampFromTips = (tips: TipTimestampRange[], isGeneralFlag: boolean) => {
+    if (isGeneralFlag) return;
+    const endPoint = getEmbedTimestampFromTips(tips);
+    if (endPoint !== null) {
+      setNewQTimestamp(endPoint);
+      setNewQTimestampStr(formatSec(endPoint));
+    }
+  };
+
   const handleAddTipTimestamp = () => {
-    const raw = newQTipTimestampInput.trim();
-    if (!raw) return;
-    const secs = parseTimeToSeconds(raw);
-    setNewQTipTimestamps((prev) => {
-      if (prev.includes(secs)) return prev;
-      return [...prev, secs].sort((a, b) => a - b);
-    });
-    setNewQTipTimestampInput('');
+    const rawStart = newQTipStartInput.trim();
+    const rawEnd = newQTipEndInput.trim();
+    if (!rawStart && !rawEnd) return;
+
+    if (!rawStart && rawEnd) {
+      setTipTimestampError('Please enter a start time first.');
+      return;
+    }
+
+    const startSecs = parseTimeToSeconds(rawStart);
+    let endSecs: number | undefined;
+    if (rawEnd) {
+      endSecs = parseTimeToSeconds(rawEnd);
+      if (endSecs < startSecs) {
+        setTipTimestampError('End time must be greater than or equal to start time.');
+        return;
+      }
+    }
+
+    const entry: TipTimestampRange =
+      endSecs !== undefined && endSecs > startSecs
+        ? { start: startSecs, end: endSecs }
+        : { start: startSecs };
+
+    const nextList = normalizeTipTimestamps([...newQTipTimestamps, entry]);
+    setNewQTipTimestamps(nextList);
+    syncEmbedTimestampFromTips(nextList, newQIsGeneral);
+    setNewQTipStartInput('');
+    setNewQTipEndInput('');
+    setTipTimestampError(null);
   };
 
-  const handleRemoveTipTimestamp = (ts: number) => {
-    setNewQTipTimestamps((prev) => prev.filter((item) => item !== ts));
+  const handleRemoveTipTimestamp = (idxToRemove: number) => {
+    const nextList = newQTipTimestamps.filter((_, idx) => idx !== idxToRemove);
+    setNewQTipTimestamps(nextList);
+    syncEmbedTimestampFromTips(nextList, newQIsGeneral);
   };
 
-  // Find where a typed transcript section begins and add its timestamp
+  // Find where a typed transcript section begins and ends, and add its timestamp range
   const handleFindTimestampFromTranscript = () => {
     const rawQuery = newQTipTranscriptInput.trim();
     if (!rawQuery) return;
@@ -1040,7 +1081,8 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
       });
     });
 
-    let matchedSlot: (typeof wordMap)[number] | null = null;
+    let matchedStartSlot: (typeof wordMap)[number] | null = null;
+    let matchedEndSlot: (typeof wordMap)[number] | null = null;
 
     // 1. Exact contiguous word-sequence match across transcript
     if (wordMap.length >= queryWords.length) {
@@ -1053,14 +1095,15 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
           }
         }
         if (allMatch) {
-          matchedSlot = wordMap[i];
+          matchedStartSlot = wordMap[i];
+          matchedEndSlot = wordMap[i + queryWords.length - 1];
           break;
         }
       }
     }
 
     // 2. Fallback: Normalized substring match on joined caption string (handles partial leading/trailing words)
-    if (!matchedSlot) {
+    if (!matchedStartSlot) {
       let cursor = 0;
       const capRanges: Array<{ startOffset: number; endOffset: number; cap: CaptionSegment; normText: string }> = [];
       const joinedParts: string[] = [];
@@ -1076,27 +1119,50 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
       const joinedText = joinedParts.join(' ');
       const foundPos = joinedText.indexOf(normQuery);
       if (foundPos >= 0) {
-        const range =
+        const foundEndPos = foundPos + normQuery.length - 1;
+        const startRange =
           capRanges.find((r) => foundPos >= r.startOffset && foundPos < r.endOffset) ||
           capRanges.find((r) => r.endOffset >= foundPos);
-        if (range) {
-          const prefixWords = range.normText
-            .slice(0, Math.max(0, foundPos - range.startOffset))
+        const endRange =
+          capRanges.find((r) => foundEndPos >= r.startOffset && foundEndPos <= r.endOffset) ||
+          capRanges.filter((r) => r.startOffset <= foundEndPos).pop() ||
+          startRange;
+
+        if (startRange) {
+          const prefixWords = startRange.normText
+            .slice(0, Math.max(0, foundPos - startRange.startOffset))
             .trim()
             .split(/\s+/)
             .filter(Boolean).length;
-          const totalWords = Math.max(1, range.normText.split(/\s+/).filter(Boolean).length);
-          matchedSlot = {
+          const totalStartWords = Math.max(1, startRange.normText.split(/\s+/).filter(Boolean).length);
+          matchedStartSlot = {
             word: '',
-            cap: range.cap,
+            cap: startRange.cap,
             wordIdxInCap: prefixWords,
-            capWordCount: totalWords,
+            capWordCount: totalStartWords,
           };
+
+          if (endRange) {
+            const endPrefixWords = endRange.normText
+              .slice(0, Math.max(0, foundEndPos - endRange.startOffset + 1))
+              .trim()
+              .split(/\s+/)
+              .filter(Boolean).length;
+            const totalEndWords = Math.max(1, endRange.normText.split(/\s+/).filter(Boolean).length);
+            matchedEndSlot = {
+              word: '',
+              cap: endRange.cap,
+              wordIdxInCap: Math.max(0, endPrefixWords - 1),
+              capWordCount: totalEndWords,
+            };
+          } else {
+            matchedEndSlot = matchedStartSlot;
+          }
         }
       }
     }
 
-    if (!matchedSlot) {
+    if (!matchedStartSlot) {
       setTipTranscriptFeedback({
         type: 'error',
         message: `Could not find "${rawQuery}" in the lesson captions.`,
@@ -1104,22 +1170,40 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
       return;
     }
 
-    const { cap, wordIdxInCap, capWordCount } = matchedSlot;
-    const segDur = Math.max(0, (cap.end || cap.start) - cap.start);
-    let computedSec = cap.start;
-    if (segDur > 10 && wordIdxInCap > 1 && capWordCount > 0) {
-      computedSec = cap.start + (wordIdxInCap / capWordCount) * segDur;
+    const startCap = matchedStartSlot.cap;
+    const startCapEnd = startCap.end && startCap.end >= startCap.start ? startCap.end : startCap.start;
+    const startSegDur = Math.max(0, startCapEnd - startCap.start);
+    let computedStart = startCap.start;
+    if (startSegDur > 10 && matchedStartSlot.wordIdxInCap > 1 && matchedStartSlot.capWordCount > 0) {
+      computedStart = startCap.start + (matchedStartSlot.wordIdxInCap / matchedStartSlot.capWordCount) * startSegDur;
     }
-    const cleanTs = Math.max(0, Math.floor(computedSec));
+    const cleanStart = Math.max(0, Math.floor(computedStart));
 
-    setNewQTipTimestamps((prev) => {
-      if (prev.includes(cleanTs)) return prev;
-      return [...prev, cleanTs].sort((a, b) => a - b);
-    });
+    const endSlot = matchedEndSlot || matchedStartSlot;
+    const endCap = endSlot.cap;
+    const endCapEnd = endCap.end && endCap.end >= endCap.start ? endCap.end : endCap.start;
+    const endSegDur = Math.max(0, endCapEnd - endCap.start);
+    let computedEnd = endCapEnd;
+    if (
+      endSegDur > 10 &&
+      endSlot.capWordCount > 0 &&
+      endSlot.wordIdxInCap + 1 < endSlot.capWordCount
+    ) {
+      computedEnd = endCap.start + ((endSlot.wordIdxInCap + 1) / endSlot.capWordCount) * endSegDur;
+    }
+    const cleanEnd = Math.max(cleanStart, Math.ceil(computedEnd));
+
+    const entry: TipTimestampRange =
+      cleanEnd > cleanStart ? { start: cleanStart, end: cleanEnd } : { start: cleanStart };
+
+    const nextList = normalizeTipTimestamps([...newQTipTimestamps, entry]);
+    setNewQTipTimestamps(nextList);
+    syncEmbedTimestampFromTips(nextList, newQIsGeneral);
+    setTipTimestampError(null);
     setNewQTipTranscriptInput('');
     setTipTranscriptFeedback({
       type: 'success',
-      message: `Added ${formatSec(cleanTs)} matching "${cap.text.slice(0, 65)}${cap.text.length > 65 ? '...' : ''}"`,
+      message: `Added ${formatTipTimestampRange(entry, formatSec)} matching "${startCap.text.slice(0, 65)}${startCap.text.length > 65 ? '...' : ''}"`,
     });
   };
 
@@ -1130,7 +1214,9 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
     setNewQImageUrl('');
     setNewQTip('');
     setNewQTipTimestamps([]);
-    setNewQTipTimestampInput('');
+    setNewQTipStartInput('');
+    setNewQTipEndInput('');
+    setTipTimestampError(null);
     setNewQTipTranscriptInput('');
     setTipTranscriptFeedback(null);
     setNewQExplanationCorrect('');
@@ -1164,8 +1250,10 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
     setNewQPrompt(q.prompt);
     setNewQImageUrl(q.imageUrl || '');
     setNewQTip(q.tip || '');
-    setNewQTipTimestamps(q.tipTimestamps ? [...q.tipTimestamps].sort((a, b) => a - b) : []);
-    setNewQTipTimestampInput('');
+    setNewQTipTimestamps(normalizeTipTimestamps(q.tipTimestamps));
+    setNewQTipStartInput('');
+    setNewQTipEndInput('');
+    setTipTimestampError(null);
     setNewQTipTranscriptInput('');
     setTipTranscriptFeedback(null);
     const hasSpecificExplanations =
@@ -1251,7 +1339,7 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
           }))
         : undefined,
       dragDropDistractors: q.dragDropDistractors ? [...q.dragDropDistractors] : undefined,
-      tipTimestamps: q.tipTimestamps ? [...q.tipTimestamps] : undefined,
+      tipTimestamps: q.tipTimestamps ? normalizeTipTimestamps(q.tipTimestamps) : undefined,
       points: getQuestionMaxPoints(q),
     };
 
@@ -1273,7 +1361,9 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
     setNewQImageUrl('');
     setNewQTip('');
     setNewQTipTimestamps([]);
-    setNewQTipTimestampInput('');
+    setNewQTipStartInput('');
+    setNewQTipEndInput('');
+    setTipTimestampError(null);
     setNewQTipTranscriptInput('');
     setTipTranscriptFeedback(null);
     setNewQExplanationCorrect('');
@@ -1302,17 +1392,41 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
   const handleSaveQuestion = () => {
     if (!newQPrompt.trim()) return;
 
-    const parsedTs = newQIsGeneral ? null : parseTimeToSeconds(newQTimestampStr || newQTimestamp);
+    const rawExtraStart = newQTipStartInput.trim();
+    const rawExtraEnd = newQTipEndInput.trim();
+    if (!rawExtraStart && rawExtraEnd) {
+      setTipTimestampError('Please enter a start time for the pending hint timestamp.');
+      return;
+    }
 
-    // Also include any pending timestamp currently typed in the tip timestamp box
-    let finalTipTimestamps = [...newQTipTimestamps];
-    if (newQTipTimestampInput.trim()) {
-      const extraTs = parseTimeToSeconds(newQTipTimestampInput.trim());
-      if (!finalTipTimestamps.includes(extraTs)) {
-        finalTipTimestamps.push(extraTs);
+    let combinedTips = [...newQTipTimestamps];
+    let pendingTipAdded = false;
+    if (rawExtraStart) {
+      const extraStart = parseTimeToSeconds(rawExtraStart);
+      let extraEnd: number | undefined;
+      if (rawExtraEnd) {
+        extraEnd = parseTimeToSeconds(rawExtraEnd);
+        if (extraEnd < extraStart) {
+          setTipTimestampError('End time must be greater than or equal to start time.');
+          return;
+        }
+      }
+      combinedTips.push(
+        extraEnd !== undefined && extraEnd > extraStart
+          ? { start: extraStart, end: extraEnd }
+          : { start: extraStart }
+      );
+      pendingTipAdded = true;
+    }
+
+    const finalTipTimestamps = normalizeTipTimestamps(combinedTips);
+    let parsedTs = newQIsGeneral ? null : parseTimeToSeconds(newQTimestampStr || newQTimestamp);
+    if (!newQIsGeneral && pendingTipAdded && finalTipTimestamps.length > 0) {
+      const autoEnd = getEmbedTimestampFromTips(finalTipTimestamps);
+      if (autoEnd !== null) {
+        parsedTs = autoEnd;
       }
     }
-    finalTipTimestamps.sort((a, b) => a - b);
 
     const questionData: Question = {
       id: editingQuestionId || `q-${Date.now()}`,
@@ -2469,7 +2583,13 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
                         <input
                           type="checkbox"
                           checked={newQIsGeneral}
-                          onChange={(e) => setNewQIsGeneral(e.target.checked)}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setNewQIsGeneral(checked);
+                            if (!checked && newQTipTimestamps.length > 0) {
+                              syncEmbedTimestampFromTips(newQTipTimestamps, false);
+                            }
+                          }}
                           className="w-3.5 h-3.5 accent-indigo-600 rounded"
                         />
                         <span>Whole-Video / General (No Pause)</span>
@@ -2496,7 +2616,9 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
                             className="w-full p-2 bg-white border border-slate-200 rounded-lg font-mono text-xs focus:ring-1 focus:ring-amber-500 focus:outline-none"
                           />
                           <span className="text-[10px] text-slate-400 mt-0.5 block font-mono">
-                            Pauses at {formatSec(newQTimestamp)} ({newQTimestamp}s)
+                            {newQTipTimestamps.length > 0
+                              ? `Auto-set from end of last hint timestamp (${formatSec(newQTimestamp)})`
+                              : `Pauses at ${formatSec(newQTimestamp)} (${newQTimestamp}s)`}
                           </span>
                         </div>
                         <div>
@@ -2614,23 +2736,45 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
                       <div className="flex items-center justify-between flex-wrap gap-1">
                         <label className="text-[11px] font-semibold text-slate-700 flex items-center gap-1.5">
                           <Clock className="w-3 h-3 text-amber-600" />
-                          <span>Timestamps Where Needed Information Lies (mm:ss or sec)</span>
+                          <span>Hint Timestamps (Start & Optional End in mm:ss or sec)</span>
                         </label>
-                        <span className="text-[10px] text-slate-400">Clickable in Practice Mode</span>
+                        <span className="text-[10px] text-slate-400">
+                          {newQIsGeneral ? 'Whole-video question' : 'Auto-sets pause point to last end'}
+                        </span>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <input
                           type="text"
-                          value={newQTipTimestampInput}
-                          onChange={(e) => setNewQTipTimestampInput(e.target.value)}
+                          value={newQTipStartInput}
+                          onChange={(e) => {
+                            setNewQTipStartInput(e.target.value);
+                            if (tipTimestampError) setTipTimestampError(null);
+                          }}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') {
                               e.preventDefault();
                               handleAddTipTimestamp();
                             }
                           }}
-                          placeholder="e.g. 00:25 or 25"
-                          className="w-36 p-1.5 bg-white border border-slate-200 rounded-lg font-mono text-xs focus:ring-1 focus:ring-amber-500 focus:outline-none"
+                          placeholder="Start e.g. 00:15"
+                          className="w-32 p-1.5 bg-white border border-slate-200 rounded-lg font-mono text-xs focus:ring-1 focus:ring-amber-500 focus:outline-none"
+                        />
+                        <span className="text-slate-400 font-bold">–</span>
+                        <input
+                          type="text"
+                          value={newQTipEndInput}
+                          onChange={(e) => {
+                            setNewQTipEndInput(e.target.value);
+                            if (tipTimestampError) setTipTimestampError(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleAddTipTimestamp();
+                            }
+                          }}
+                          placeholder="End e.g. 00:25"
+                          className="w-32 p-1.5 bg-white border border-slate-200 rounded-lg font-mono text-xs focus:ring-1 focus:ring-amber-500 focus:outline-none"
                         />
                         <button
                           type="button"
@@ -2641,12 +2785,17 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
                           <span>Add Timestamp</span>
                         </button>
                       </div>
+                      {tipTimestampError && (
+                        <div className="text-[11px] px-2.5 py-1.5 rounded-lg border font-medium bg-rose-50 border-rose-200 text-rose-900">
+                          {tipTimestampError}
+                        </div>
+                      )}
 
-                      {/* Or locate timestamp by typing a section of the transcript */}
+                      {/* Or locate timestamp range by typing a line from the transcript */}
                       <div className="pt-1.5 space-y-1.5">
                         <label className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5">
                           <FileText className="w-3 h-3 text-indigo-600" />
-                          <span>Or type a section of the transcript to auto-find its starting timestamp:</span>
+                          <span>Or enter a line from the transcript to auto-find its start & end timestamps:</span>
                         </label>
                         <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
                           <input
@@ -2662,7 +2811,7 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
                                 handleFindTimestampFromTranscript();
                               }
                             }}
-                            placeholder="Paste or type words from the transcript..."
+                            placeholder="Paste or type a line from the transcript..."
                             className="flex-1 min-w-[200px] p-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-indigo-500 focus:outline-none"
                           />
                           <button
@@ -2689,16 +2838,16 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
 
                       {newQTipTimestamps.length > 0 && (
                         <div className="flex flex-wrap gap-1.5">
-                          {newQTipTimestamps.map((ts) => (
+                          {newQTipTimestamps.map((tsRange, tsIdx) => (
                             <span
-                              key={ts}
+                              key={`${tsRange.start}-${tsRange.end ?? ''}-${tsIdx}`}
                               className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-amber-100 border border-amber-300 text-amber-950 font-mono text-[11px] font-bold"
                             >
                               <Clock className="w-3 h-3 text-amber-700" />
-                              <span>{formatSec(ts)}</span>
+                              <span>{formatTipTimestampRange(tsRange, formatSec)}</span>
                               <button
                                 type="button"
-                                onClick={() => handleRemoveTipTimestamp(ts)}
+                                onClick={() => handleRemoveTipTimestamp(tsIdx)}
                                 className="text-amber-700 hover:text-rose-600 font-bold ml-0.5 cursor-pointer"
                                 title="Remove timestamp"
                               >
@@ -2711,7 +2860,7 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
                     </div>
 
                     <p className="text-[10px] text-slate-400">
-                      Students can click the tip button in Live & Practice modes (and it opens automatically on a wrong answer). In Practice Mode, clicking any timestamp jumps the video directly to that segment.
+                      Students can click the tip button in Live & Practice modes (and it opens automatically on a wrong answer). For checkpoint questions, the pause timestamp automatically matches the end point of the last hint timestamp.
                     </p>
                   </div>
 
@@ -3385,7 +3534,7 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
                                     key={tIdx}
                                     className="px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 font-mono text-[10px] font-bold text-amber-950"
                                   >
-                                    {formatSec(ts)}
+                                    {formatTipTimestampRange(ts, formatSec)}
                                   </span>
                                 ))}
                               </div>

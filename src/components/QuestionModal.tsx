@@ -4,6 +4,7 @@ import { MatchingPairsCanvas } from './MatchingPairsCanvas';
 import { DragAndDropCanvas } from './DragAndDropCanvas';
 import { playSuccessChime, playWrongAnswerSound } from '../utils/soundEffects';
 import { getQuestionFeedbackStatus } from '../utils/feedbackHelpers';
+import { formatTipTimestampRange, normalizeTipTimestamp } from '../utils/tipTimestamps';
 import { evaluateQuestionAnswer, getQuestionMaxPoints } from '../utils/scoring';
 import {
   CheckCircle2,
@@ -227,7 +228,8 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
     );
   }
 
-  const formatTipTimestamp = (seconds: number) => {
+  const formatTipTimestamp = (seconds?: number | null) => {
+    if (seconds === undefined || seconds === null || isNaN(seconds) || seconds < 0) return '00:00';
     const m = Math.floor(seconds / 60);
     const s = Math.floor(seconds % 60);
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
@@ -364,15 +366,19 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
                     )}
                     {question.tipTimestamps && question.tipTimestamps.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {question.tipTimestamps.map((ts, tsIdx) => (
-                          <span
-                            key={`${question.id}-modal-tip-ts-${tsIdx}-${ts}`}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/80 text-amber-900 border border-amber-300 font-mono text-[11px] font-bold"
-                          >
-                            <Clock className="w-2.5 h-2.5 text-amber-700" />
-                            <span>{formatTipTimestamp(ts)}</span>
-                          </span>
-                        ))}
+                        {question.tipTimestamps.map((ts, tsIdx) => {
+                          const range = normalizeTipTimestamp(ts);
+                          if (!range) return null;
+                          return (
+                            <span
+                              key={`${question.id}-modal-tip-ts-${tsIdx}-${range.start}-${range.end ?? ''}`}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/80 text-amber-900 border border-amber-300 font-mono text-[11px] font-bold"
+                            >
+                              <Clock className="w-2.5 h-2.5 text-amber-700" />
+                              <span>{formatTipTimestampRange(range, formatTipTimestamp)}</span>
+                            </span>
+                          );
+                        })}
                       </div>
                     )}
                   </div>

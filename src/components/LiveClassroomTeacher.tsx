@@ -10,6 +10,7 @@ import { UnifiedPlayer } from './UnifiedPlayer';
 import { InteractiveCaptions } from './InteractiveCaptions';
 import { VocabPopover } from './VocabPopover';
 import { getQuestionMaxPoints } from '../utils/scoring';
+import { formatTipTimestampRange, normalizeTipTimestamp } from '../utils/tipTimestamps';
 import {
   Users,
   Copy,
@@ -874,14 +875,18 @@ export const LiveClassroomTeacher: React.FC<LiveClassroomTeacherProps> = ({
                           {inspectingQuestion.tipTimestamps && inspectingQuestion.tipTimestamps.length > 0 && (
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="text-[11px] font-bold text-amber-900">Tip Timestamps:</span>
-                              {inspectingQuestion.tipTimestamps.map((ts, tIdx) => (
-                                <span
-                                  key={`${inspectingQuestion.id}-t-tip-ts-${tIdx}-${ts}`}
-                                  className="px-1.5 py-0.5 rounded bg-white border border-amber-300 font-mono text-[10px] font-bold text-amber-900"
-                                >
-                                  {formatSeconds(ts)}
-                                </span>
-                              ))}
+                              {inspectingQuestion.tipTimestamps.map((ts, tIdx) => {
+                                const range = normalizeTipTimestamp(ts);
+                                if (!range) return null;
+                                return (
+                                  <span
+                                    key={`${inspectingQuestion.id}-t-tip-ts-${tIdx}-${range.start}-${range.end ?? ''}`}
+                                    className="px-1.5 py-0.5 rounded bg-white border border-amber-300 font-mono text-[10px] font-bold text-amber-900"
+                                  >
+                                    {formatTipTimestampRange(range, formatSeconds)}
+                                  </span>
+                                );
+                              })}
                             </div>
                           )}
                         </div>

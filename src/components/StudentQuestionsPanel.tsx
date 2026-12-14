@@ -24,6 +24,7 @@ import { MatchingPairsCanvas } from './MatchingPairsCanvas';
 import { DragAndDropCanvas } from './DragAndDropCanvas';
 import { playSuccessChime, playWrongAnswerSound } from '../utils/soundEffects';
 import { getQuestionFeedbackStatus } from '../utils/feedbackHelpers';
+import { formatTipTimestampRange, normalizeTipTimestamp } from '../utils/tipTimestamps';
 import {
   calculateTotalMaxPoints,
   evaluateQuestionAnswer,
@@ -490,15 +491,18 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                               <div className="space-y-1.5">
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   {q.tipTimestamps.map((ts, tsIdx) => {
-                                    const label = formatSec(ts) || '00:00';
+                                    const range = normalizeTipTimestamp(ts);
+                                    if (!range) return null;
+                                    const label = formatTipTimestampRange(range, formatSec) || '00:00';
                                     const isLockedAhead = Boolean(
-                                      !isLiveMode && preventSkipping && ts > maxWatchedTime + 1
+                                      !isLiveMode && preventSkipping && range.start > maxWatchedTime + 1
                                     );
                                     const jumpHandler = onTipSeek || onSeek;
+                                    const itemKey = `${q.id}-tip-ts-${tsIdx}-${range.start}-${range.end ?? ''}`;
                                     if (!jumpHandler) {
                                       return (
                                         <span
-                                          key={`${q.id}-tip-ts-${tsIdx}-${ts}`}
+                                          key={itemKey}
                                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/80 text-amber-900 border border-amber-300 font-mono text-[11px] font-bold"
                                         >
                                           <Clock className="w-2.5 h-2.5 text-amber-700" />
@@ -509,16 +513,16 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                                     if (isLockedAhead) {
                                       return (
                                         <button
-                                          key={`${q.id}-tip-ts-${tsIdx}-${ts}`}
+                                          key={itemKey}
                                           type="button"
                                           onClick={() =>
                                             setLockedJumpNotice((prev) => ({
                                               ...prev,
-                                              [q.id]: `Watch up to ${label} first — skipping ahead is locked.`,
+                                              [q.id]: `Watch up to ${formatSec(range.start)} first — skipping ahead is locked.`,
                                             }))
                                           }
                                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-500 border border-slate-300 font-mono text-[11px] font-bold cursor-not-allowed opacity-85"
-                                          title={`Skipping Locked · Watch up to ${label} first`}
+                                          title={`Skipping Locked · Watch up to ${formatSec(range.start)} first`}
                                         >
                                           <Lock className="w-2.5 h-2.5 text-slate-400" />
                                           <span>{label}</span>
@@ -527,7 +531,7 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                                     }
                                     return (
                                       <button
-                                        key={`${q.id}-tip-ts-${tsIdx}-${ts}`}
+                                        key={itemKey}
                                         type="button"
                                         onClick={() => {
                                           setLockedJumpNotice((prev) => {
@@ -536,10 +540,10 @@ export const StudentQuestionsPanel: React.FC<StudentQuestionsPanelProps> = ({
                                             delete copy[q.id];
                                             return copy;
                                           });
-                                          jumpHandler(ts);
+                                          jumpHandler(range.start);
                                         }}
                                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 font-mono text-[11px] font-bold transition-colors cursor-pointer shadow-2xs"
-                                        title={`Jump video to ${label}`}
+                                        title={`Jump video to ${formatSec(range.start)}`}
                                       >
                                         <Play className="w-2.5 h-2.5 fill-current text-amber-700" />
                                         <span>{label}</span>
