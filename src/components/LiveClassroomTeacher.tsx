@@ -78,11 +78,20 @@ export const LiveClassroomTeacher: React.FC<LiveClassroomTeacherProps> = ({
     onExit();
   };
 
+  const onExitRef = useRef(onExit);
+  useEffect(() => {
+    onExitRef.current = onExit;
+  }, [onExit]);
+
   // Poll session state every 1.5s for live student responses
   useEffect(() => {
     const fetchSession = async () => {
       try {
         const res = await fetch(`/api/live/session/${pin}`);
+        if (res.status === 410 || res.status === 404) {
+          onExitRef.current();
+          return;
+        }
         if (res.ok) {
           const data = await res.json();
           setSession(data.session);

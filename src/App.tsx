@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   UserAccount,
   Lesson,
   LessonSubmission,
   CEFRLevel,
+  LiveSessionState,
 } from './types';
 import { INITIAL_LESSONS, INITIAL_SUBMISSIONS } from './data/mockLessons';
 import { Navbar } from './components/Navbar';
@@ -60,7 +61,53 @@ import {
   Bookmark,
   MoreVertical,
   FileText,
+  Users,
 } from 'lucide-react';
+
+const TEACHER_LIVE_RESUME_KEY = 'allears_teacher_live_resume';
+
+interface TeacherLiveResumeState {
+  teacherId: string;
+  pin: string;
+  lessonId: string;
+  inSessionView: boolean;
+}
+
+const readTeacherLiveResume = (): TeacherLiveResumeState | null => {
+  try {
+    const raw = localStorage.getItem(TEACHER_LIVE_RESUME_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (
+      parsed &&
+      typeof parsed.teacherId === 'string' &&
+      typeof parsed.pin === 'string' &&
+      typeof parsed.lessonId === 'string'
+    ) {
+      return {
+        teacherId: parsed.teacherId,
+        pin: parsed.pin,
+        lessonId: parsed.lessonId,
+        inSessionView: Boolean(parsed.inSessionView),
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+};
+
+const writeTeacherLiveResume = (state: TeacherLiveResumeState | null) => {
+  try {
+    if (!state) {
+      localStorage.removeItem(TEACHER_LIVE_RESUME_KEY);
+    } else {
+      localStorage.setItem(TEACHER_LIVE_RESUME_KEY, JSON.stringify(state));
+    }
+  } catch {
+    // ignore storage errors
+  }
+};
 
 const extractYouTubeId = (url?: string): string | null => {
   if (!url) return null;
@@ -159,6 +206,9 @@ export default function App() {
   // Active Modes
   const [activeHomeworkLesson, setActiveHomeworkLesson] = useState<Lesson | null>(null);
   const [activeLiveTeacher, setActiveLiveTeacher] = useState<{ lesson: Lesson; pin: string } | null>(null);
+  const [teacherActiveLiveSession, setTeacherActiveLiveSession] = useState<LiveSessionState | null>(null);
+  const [isEndingActiveLive, setIsEndingActiveLive] = useState(false);
+  const hasAutoRestoredLiveRef = useRef<string | null>(null);
   const [activeLiveStudent, setActiveLiveStudent] = useState<{
     lesson: Lesson;
     pin: string;
@@ -393,6 +443,73 @@ export default function App() {
     }
   }, [currentUser.id, currentUser.role]);
 
+  // Poll active live session hosted by the signed-in teacher
+  useEffect(() => {
+    if (currentUser.role !== 'teacher') {
+      setTeacherActiveLiveSession(null);
+      hasAutoRestoredLiveRef.current = null;
+      return;
+    }
+
+    let isMounted = true;
+    const fetchActiveTeacherSession = async () => {
+      try {
+        const res = await fetch(
+          `/api/live/active-teacher?teacherId=${encodeURIComponent(currentUser.id)}`,
+          {
+            headers: {
+              'x-teacher-id': currentUser.id,
+            },
+          }
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!isMounted) return;
+        if (data.session && !data.session.isCompleted) {
+          setTeacherActiveLiveSession(data.session);
+        } else {
+          setTeacherActiveLiveSession(null);
+          const saved = readTeacherLiveResume();
+          if (saved && saved.teacherId === currentUser.id) {
+            writeTeacherLiveResume(null);
+          }
+        }
+      } catch (e) {
+        console.warn('Could not check active live session:', e);
+      }
+    };
+
+    fetchActiveTeacherSession();
+    const interval = setInterval(fetchActiveTeacherSession, 4000);
+    window.addEventListener('focus', fetchActiveTeacherSession);
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+      window.removeEventListener('focus', fetchActiveTeacherSession);
+    };
+  }, [currentUser.id, currentUser.role]);
+
+  // Auto-restore teacher into Live Classroom console if they refreshed while teaching
+  useEffect(() => {
+    if (currentUser.role !== 'teacher') return;
+    if (!teacherActiveLiveSession || activeLiveTeacher) return;
+    if (hasAutoRestoredLiveRef.current === teacherActiveLiveSession.pin) return;
+
+    const saved = readTeacherLiveResume();
+    if (
+      saved &&
+      saved.inSessionView &&
+      saved.teacherId === currentUser.id &&
+      saved.pin === teacherActiveLiveSession.pin
+    ) {
+      const foundLesson = lessons.find((l) => l.id === teacherActiveLiveSession.lessonId);
+      if (foundLesson) {
+        hasAutoRestoredLiveRef.current = teacherActiveLiveSession.pin;
+        setActiveLiveTeacher({ lesson: foundLesson, pin: teacherActiveLiveSession.pin });
+      }
+    }
+  }, [currentUser.id, currentUser.role, teacherActiveLiveSession, activeLiveTeacher, lessons]);
+
   // Handle successful teacher login
   const handleTeacherLoginSuccess = (teacherUser: UserAccount) => {
     const isChuck = teacherUser.email.toLowerCase() === 'chuckacr1501@gmail.com';
@@ -421,13 +538,19 @@ export default function App() {
     }
   };
 
-  // Sign out back to Student Guest
+  // Sign out back to Student Guest (does NOT end an active live session on the server)
   const handleSignOut = () => {
+    const saved = readTeacherLiveResume();
+    if (saved && saved.teacherId === currentUser.id) {
+      writeTeacherLiveResume({ ...saved, inSessionView: false });
+    }
     setCurrentUser(defaultStudentUser);
     if (currentTab === 'create') {
       setCurrentTab('lessons');
     }
     setActiveLiveTeacher(null);
+    setTeacherActiveLiveSession(null);
+    hasAutoRestoredLiveRef.current = null;
   };
 
   // Launch live session as teacher
@@ -449,12 +572,61 @@ export default function App() {
       });
       const data = await res.json();
       if (data.success && data.session) {
+        setTeacherActiveLiveSession(data.session);
         setActiveLiveTeacher({ lesson, pin: data.session.pin });
+        hasAutoRestoredLiveRef.current = data.session.pin;
+        writeTeacherLiveResume({
+          teacherId: currentUser.id,
+          pin: data.session.pin,
+          lessonId: lesson.id,
+          inSessionView: true,
+        });
       }
     } catch (e) {
       console.error(e);
       alert('Failed to launch live classroom. Please try again.');
     }
+  };
+
+  // Resume currently running live session as teacher
+  const handleResumeActiveLiveTeacher = () => {
+    if (!teacherActiveLiveSession) return;
+    const foundLesson =
+      lessons.find((l) => l.id === teacherActiveLiveSession.lessonId) || lessons[0];
+    if (!foundLesson) return;
+    hasAutoRestoredLiveRef.current = teacherActiveLiveSession.pin;
+    setActiveHomeworkLesson(null);
+    setActiveLiveStudent(null);
+    setEditingLesson(null);
+    setActiveLiveTeacher({ lesson: foundLesson, pin: teacherActiveLiveSession.pin });
+    writeTeacherLiveResume({
+      teacherId: currentUser.id,
+      pin: teacherActiveLiveSession.pin,
+      lessonId: teacherActiveLiveSession.lessonId,
+      inSessionView: true,
+    });
+  };
+
+  // End currently running live session from the Live Classroom hub
+  const handleEndTeacherActiveLiveSession = async (pin: string, lessonId: string) => {
+    setIsEndingActiveLive(true);
+    try {
+      await fetch('/api/live/end', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin }),
+      });
+    } catch (e) {
+      console.warn('Could not cleanly end session on server:', e);
+    } finally {
+      setIsEndingActiveLive(false);
+    }
+    setTeacherActiveLiveSession(null);
+    setActiveLiveTeacher(null);
+    hasAutoRestoredLiveRef.current = null;
+    writeTeacherLiveResume(null);
+    setReportsLessonId(lessonId);
+    setCurrentTab('reports');
   };
 
   // Student joins live classroom
@@ -741,6 +913,10 @@ export default function App() {
       <Navbar
         currentTab={currentTab}
         onSelectTab={(tab) => {
+          const saved = readTeacherLiveResume();
+          if (saved && saved.teacherId === currentUser.id && saved.inSessionView) {
+            writeTeacherLiveResume({ ...saved, inSessionView: false });
+          }
           setActiveHomeworkLesson(null);
           setActiveLiveTeacher(null);
           setActiveLiveStudent(null);
@@ -755,6 +931,7 @@ export default function App() {
         onSignOut={handleSignOut}
         onOpenJoinModal={() => setIsJoinModalOpen(true)}
         onOpenImportModal={() => setIsImportModalOpen(true)}
+        hasActiveTeacherLiveSession={Boolean(isTeacher && teacherActiveLiveSession)}
       />
 
       {/* Main Content Area */}
@@ -765,7 +942,11 @@ export default function App() {
             lesson={activeLiveTeacher.lesson}
             pin={activeLiveTeacher.pin}
             onExit={() => {
-              setReportsLessonId(activeLiveTeacher.lesson.id);
+              const endedLessonId = activeLiveTeacher.lesson.id;
+              setTeacherActiveLiveSession(null);
+              hasAutoRestoredLiveRef.current = null;
+              writeTeacherLiveResume(null);
+              setReportsLessonId(endedLessonId);
               setActiveLiveTeacher(null);
               setCurrentTab('reports');
             }}
@@ -869,6 +1050,65 @@ export default function App() {
               </p>
             </div>
 
+            {isTeacher && teacherActiveLiveSession && (() => {
+              const activeLesson = lessons.find((l) => l.id === teacherActiveLiveSession.lessonId);
+              const connectedCount = Object.keys(teacherActiveLiveSession.students || {}).length;
+              return (
+                <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-5">
+                  <div className="space-y-2 min-w-0">
+                    <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-amber-200/80 text-amber-950 text-[11px] font-bold uppercase tracking-wide">
+                      <span className="w-2 h-2 rounded-full bg-amber-600 animate-pulse" />
+                      <span>Active Live Lesson</span>
+                    </div>
+                    <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 truncate">
+                      {activeLesson?.title || 'Live Lesson in Progress'}
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-semibold text-slate-700">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Radio className="w-3.5 h-3.5 text-amber-700" />
+                        <span>PIN:</span>
+                        <span className="font-mono font-extrabold text-slate-950 bg-white px-2 py-0.5 rounded border border-amber-200 tracking-wider">
+                          {teacherActiveLiveSession.pin}
+                        </span>
+                      </span>
+                      {activeLesson?.level && (
+                        <span className="font-mono text-[11px] font-bold text-amber-900 bg-white px-2 py-0.5 rounded border border-amber-200">
+                          {activeLesson.level}
+                        </span>
+                      )}
+                      <span className="inline-flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-amber-700" />
+                        <span>
+                          {connectedCount} {connectedCount === 1 ? 'student' : 'students'} joined
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 shrink-0">
+                    <button
+                      onClick={handleResumeActiveLiveTeacher}
+                      className="flex-1 sm:flex-initial px-5 py-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-xs tracking-wide transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-2 whitespace-nowrap"
+                    >
+                      <Play className="w-4 h-4 fill-current" />
+                      <span>Resume Live Lesson</span>
+                    </button>
+                    <button
+                      disabled={isEndingActiveLive}
+                      onClick={() =>
+                        handleEndTeacherActiveLiveSession(
+                          teacherActiveLiveSession.pin,
+                          teacherActiveLiveSession.lessonId
+                        )
+                      }
+                      className="px-4 py-3 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 font-bold rounded-xl text-xs tracking-wide transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                    >
+                      {isEndingActiveLive ? 'Ending...' : 'End Session'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {/* Student Join Card */}
               <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-4 flex flex-col justify-between">
@@ -898,19 +1138,30 @@ export default function App() {
                   <h3 className="text-lg font-bold text-slate-900">Teacher: Host a Live Lesson</h3>
                   <p className="text-xs text-slate-600 leading-relaxed">
                     {isTeacher
-                      ? 'Select any lesson from your curriculum to launch an interactive live session with synchronized playback and simulated student testing.'
+                      ? teacherActiveLiveSession
+                        ? 'Starting a new live lesson will automatically end your current active session.'
+                        : 'Select any lesson from your curriculum to launch an interactive live session with synchronized playback and simulated student testing.'
                       : 'Teacher sign in required to host live broadcast sessions.'}
                   </p>
                 </div>
-                {isTeacher ? (
-                  <button
-                    onClick={() => handleStartLiveAsTeacher(lessons[0])}
-                    className="w-full py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs tracking-wide transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-2"
-                  >
-                    <span>Launch Live Lesson with "{lessons[0]?.title}"</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                ) : (
+                {isTeacher ? (() => {
+                  const hostLesson = teacherActiveLiveSession
+                    ? lessons.find((l) => l.id !== teacherActiveLiveSession.lessonId) || lessons[0]
+                    : lessons[0];
+                  return (
+                    <button
+                      onClick={() => hostLesson && handleStartLiveAsTeacher(hostLesson)}
+                      className="w-full py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs tracking-wide transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-2"
+                    >
+                      <span>
+                        {teacherActiveLiveSession
+                          ? `Start New Session: "${hostLesson?.title}"`
+                          : `Launch Live Lesson with "${hostLesson?.title}"`}
+                      </span>
+                      <ArrowRight className="w-4 h-4 shrink-0" />
+                    </button>
+                  );
+                })() : (
                   <button
                     onClick={() => setIsTeacherLoginOpen(true)}
                     className="w-full py-3 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl text-xs tracking-wide transition-colors cursor-pointer flex items-center justify-center gap-2"
@@ -1175,13 +1426,24 @@ export default function App() {
                       {isTeacher ? (
                         <div className="space-y-2">
                           <div className="flex items-center gap-1.5 w-full">
-                            <button
-                              onClick={() => handleStartLiveAsTeacher(lesson)}
-                              className="flex-1 py-2 px-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
-                            >
-                              <Radio className="w-3.5 h-3.5" />
-                              <span>Live Class</span>
-                            </button>
+                            {teacherActiveLiveSession?.lessonId === lesson.id ? (
+                              <button
+                                onClick={handleResumeActiveLiveTeacher}
+                                className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                                title={`Resume active live session (PIN ${teacherActiveLiveSession.pin})`}
+                              >
+                                <span className="w-2 h-2 rounded-full bg-white animate-pulse shrink-0" />
+                                <span>Resume Live</span>
+                              </button>
+                            ) : (
+                              <button
+                                onClick={() => handleStartLiveAsTeacher(lesson)}
+                                className="flex-1 py-2 px-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                              >
+                                <Radio className="w-3.5 h-3.5" />
+                                <span>Live Class</span>
+                              </button>
+                            )}
 
                             <button
                               onClick={() => setActiveHomeworkLesson(lesson)}

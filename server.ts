@@ -69,6 +69,7 @@ if (!fs.existsSync(DATA_DIR)) {
 
 const LESSONS_FILE = path.join(DATA_DIR, 'db-lessons.json');
 const REPORTS_FILE = path.join(DATA_DIR, 'db-session-reports.json');
+const LIVE_SESSIONS_FILE = path.join(DATA_DIR, 'db-live-sessions.json');
 
 // Lazy server-side GoogleGenAI initializer (reads key exclusively from server env)
 function getGeminiClient(): GoogleGenAI {
@@ -187,6 +188,34 @@ interface LiveSession {
 const liveSessions: Record<string, LiveSession> = {};
 // Track ended sessions so students cannot join and active viewers are told the session ended
 const endedSessionPins: Record<string, number> = {};
+
+// Hydrate active and ended live sessions from disk so refreshes/restarts never end a teacher's live lesson
+try {
+  if (fs.existsSync(LIVE_SESSIONS_FILE)) {
+    const raw = fs.readFileSync(LIVE_SESSIONS_FILE, 'utf-8');
+    const parsed = JSON.parse(raw);
+    if (parsed?.liveSessions && typeof parsed.liveSessions === 'object') {
+      Object.assign(liveSessions, parsed.liveSessions);
+    }
+    if (parsed?.endedSessionPins && typeof parsed.endedSessionPins === 'object') {
+      Object.assign(endedSessionPins, parsed.endedSessionPins);
+    }
+  }
+} catch (e) {
+  console.warn('Could not load persisted live sessions:', e);
+}
+
+function persistLiveSessions() {
+  try {
+    fs.writeFileSync(
+      LIVE_SESSIONS_FILE,
+      JSON.stringify({ liveSessions, endedSessionPins }, null, 2),
+      'utf-8'
+    );
+  } catch (e) {
+    console.warn('Could not persist live sessions to disk:', e);
+  }
+}
 
 // Helper to extract authenticated teacher / admin identity from headers or body
 function getRequester(req: Request) {
@@ -763,6 +792,7 @@ async function archiveLiveSession(session: LiveSession) {
 
   endedSessionPins[session.pin] = Date.now();
   delete liveSessions[session.pin];
+  persistLiveSessions();
 
   return report;
 }
@@ -805,7 +835,31 @@ app.post('/api/live/create', async (req: Request, res: Response) => {
     createdAt: Date.now(),
   };
 
+  persistLiveSessions();
+
   res.json({ success: true, session: liveSessions[pin] });
+});
+
+// Get the currently active live session hosted by a specific teacher (used to resume after refresh/tab switch)
+app.get('/api/live/active-teacher', (req: Request, res: Response) => {
+  const teacherId = (
+    req.query.teacherId ||
+    req.headers['x-teacher-id'] ||
+    req.headers['x-user-id'] ||
+    ''
+  )
+    .toString()
+    .trim();
+
+  if (!teacherId) {
+    return res.status(400).json({ error: 'teacherId is required' });
+  }
+
+  const active = Object.values(liveSessions)
+    .filter((s) => s && !s.isCompleted && s.teacherId === teacherId)
+    .sort((a, b) => (b.lastUpdated || b.createdAt || 0) - (a.lastUpdated || a.createdAt || 0));
+
+  res.json({ session: active[0] || null });
 });
 
 // Explicit endpoint to end live session and archive its report
@@ -858,6 +912,7 @@ app.post('/api/live/join', (req: Request, res: Response) => {
     joinedAt: Date.now(),
   };
   session.lastUpdated = Date.now();
+  persistLiveSessions();
 
   res.json({ success: true, studentId: id, session });
 });
@@ -892,6 +947,7 @@ const handleUpdateSessionState = (req: Request, res: Response) => {
     session.activeStudentResponse = activeStudentResponse;
   }
   session.lastUpdated = Date.now();
+  persistLiveSessions();
 
   res.json({ success: true, session });
 };
@@ -927,6 +983,7 @@ app.post('/api/live/show-key', (req: Request, res: Response) => {
     }
   }
   session.lastUpdated = Date.now();
+  persistLiveSessions();
 
   res.json({ success: true, session });
 });
@@ -949,6 +1006,7 @@ app.post('/api/live/reveal-feedback', (req: Request, res: Response) => {
     }
   }
   session.lastUpdated = Date.now();
+  persistLiveSessions();
 
   res.json({ success: true, session });
 });
@@ -979,6 +1037,7 @@ app.post('/api/live/submit-answer', (req: Request, res: Response) => {
   };
   session.students[studentId].score += (points || 0);
   session.lastUpdated = Date.now();
+  persistLiveSessions();
 
   res.json({ success: true, session });
 });
@@ -1014,6 +1073,7 @@ app.post('/api/live/add-bot-students', (req: Request, res: Response) => {
   });
 
   session.lastUpdated = Date.now();
+  persistLiveSessions();
   res.json({ success: true, added, session });
 });
 
@@ -1072,6 +1132,7 @@ app.post('/api/live/bot-answer', async (req: Request, res: Response) => {
   });
 
   session.lastUpdated = Date.now();
+  persistLiveSessions();
   res.json({ success: true, session });
 });
 

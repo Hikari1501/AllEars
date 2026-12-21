@@ -13,6 +13,7 @@ interface NavbarProps {
   onSignOut: () => void;
   onOpenJoinModal: () => void;
   onOpenImportModal: () => void;
+  hasActiveTeacherLiveSession?: boolean;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -26,6 +27,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onSignOut,
   onOpenJoinModal,
   onOpenImportModal,
+  hasActiveTeacherLiveSession = false,
 }) => {
   const isTeacher = currentUser.role === 'teacher';
   const isAdmin = Boolean(currentUser.isAdmin || currentUser.email.toLowerCase() === 'chuckacr1501@gmail.com');
@@ -62,13 +64,19 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           <button
             onClick={() => onSelectTab('live')}
-            className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+            className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
               currentTab === 'live'
                 ? 'text-amber-700 font-bold border-b-2 border-amber-600 pb-0.5'
                 : 'hover:text-slate-900'
             }`}
           >
-            Live Classroom
+            <span>Live Classroom</span>
+            {isTeacher && hasActiveTeacherLiveSession && (
+              <span
+                className="w-2 h-2 rounded-full bg-amber-500 animate-pulse shrink-0"
+                aria-label="Active live session"
+              />
+            )}
           </button>
 
           <button
