@@ -22,8 +22,9 @@ import { UserAccount } from '../types';
 
 interface TeacherManagementModalProps {
   currentUser: UserAccount;
-  onClose: () => void;
+  onClose?: () => void;
   onUserUpdated?: (updated: UserAccount) => void;
+  embedded?: boolean;
 }
 
 interface TeacherItem {
@@ -36,8 +37,9 @@ interface TeacherItem {
 
 export const TeacherManagementModal: React.FC<TeacherManagementModalProps> = ({
   currentUser,
-  onClose,
+  onClose = () => {},
   onUserUpdated,
+  embedded = false,
 }) => {
   const isAdmin = Boolean(
     currentUser.isAdmin || currentUser.email.toLowerCase() === 'chuckacr1501@gmail.com'
@@ -451,31 +453,33 @@ export const TeacherManagementModal: React.FC<TeacherManagementModalProps> = ({
     }
   };
 
-  // If non-admin teacher opens this dialog
+  // If non-admin teacher opens this view
   if (!isAdmin) {
-    return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs animate-in fade-in duration-150">
-        <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden p-6 space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-            <div className="flex items-center gap-2 text-rose-600 font-bold">
-              <ShieldAlert className="w-5 h-5" />
-              <span>Admin Privileges Required</span>
-            </div>
+    const deniedCard = (
+      <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden p-6 space-y-4 mx-auto">
+        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+          <div className="flex items-center gap-2 text-rose-600 font-bold">
+            <ShieldAlert className="w-5 h-5" />
+            <span>Admin Privileges Required</span>
+          </div>
+          {!embedded && (
             <button
               onClick={onClose}
               className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
-          </div>
-          <div className="text-xs text-slate-600 leading-relaxed space-y-2">
-            <p>
-              Teachers cannot edit or manage the accounts of administrators or other teachers.
-            </p>
-            <p className="font-semibold text-slate-800">
-              Only Head Administrator (such as <span className="font-mono text-amber-800">chuckacr1501@gmail.com</span>) can authorize, edit credentials, or delete teacher accounts.
-            </p>
-          </div>
+          )}
+        </div>
+        <div className="text-xs text-slate-600 leading-relaxed space-y-2">
+          <p>
+            Only administrators can access Teacher &amp; Admin Management or manage administrator and teacher accounts across the platform.
+          </p>
+          <p className="font-semibold text-slate-800">
+            Sign in with an administrator account (such as <span className="font-mono text-amber-800">chuckacr1501@gmail.com</span>) to continue.
+          </p>
+        </div>
+        {!embedded && (
           <div className="pt-2 flex justify-end">
             <button
               onClick={onClose}
@@ -484,14 +488,26 @@ export const TeacherManagementModal: React.FC<TeacherManagementModalProps> = ({
               Close
             </button>
           </div>
-        </div>
+        )}
+      </div>
+    );
+    return embedded ? (
+      <div className="py-12 px-4">{deniedCard}</div>
+    ) : (
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs animate-in fade-in duration-150">
+        {deniedCard}
       </div>
     );
   }
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs animate-in fade-in duration-150">
-      <div className="w-full max-w-xl max-h-[92vh] flex flex-col bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden">
+  const panel = (
+      <div
+        className={
+          embedded
+            ? 'w-full flex flex-col bg-white border border-slate-200 rounded-2xl overflow-hidden'
+            : 'w-full max-w-xl max-h-[92vh] flex flex-col bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden'
+        }
+      >
         {/* Header */}
         <div className="flex items-center justify-between p-5 border-b border-slate-100 bg-slate-50/70 shrink-0">
           <div className="flex items-center gap-2.5">
@@ -499,27 +515,29 @@ export const TeacherManagementModal: React.FC<TeacherManagementModalProps> = ({
               <Shield className="w-5 h-5 stroke-[2.5]" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="text-base font-bold text-slate-900">Teacher & Admin Management</h3>
                 <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300">
-                  Administrator Deck
+                  Admin Only
                 </span>
               </div>
               <p className="text-[11px] text-slate-500">
-                Create, delete, and edit teacher accounts and credentials (Admin permission)
+                Create, delete, and edit teacher and admin accounts across the entire learning platform.
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {!embedded && (
+            <button
+              onClick={onClose}
+              className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
         {/* Scrollable Content */}
-        <div className="p-5 overflow-y-auto space-y-5">
+        <div className={`p-5 space-y-5 ${embedded ? '' : 'overflow-y-auto'}`}>
           {statusMessage && (
             <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl text-xs font-semibold flex items-center gap-2">
               <Check className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -616,7 +634,7 @@ export const TeacherManagementModal: React.FC<TeacherManagementModalProps> = ({
               <span>Authorized Faculty ({teachers.length})</span>
             </div>
 
-            <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden max-h-64 overflow-y-auto">
+            <div className={`divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden ${embedded ? '' : 'max-h-64 overflow-y-auto'}`}>
               {teachers.map((t) => {
                 const isCurrentSelf =
                   currentUser.id === t.id ||
@@ -832,15 +850,28 @@ export const TeacherManagementModal: React.FC<TeacherManagementModalProps> = ({
 
         {/* Footer */}
         <div className="p-4 border-t border-slate-100 bg-slate-50 flex items-center justify-between shrink-0 text-xs text-slate-500">
-          <span>Admins can create, delete, and edit teacher and student information.</span>
-          <button
-            onClick={onClose}
-            className="px-4 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold cursor-pointer transition-colors"
-          >
-            Close
-          </button>
+          <span>Admins can create, delete, and edit teacher, admin, and student accounts across all LMS sections.</span>
+          {!embedded && (
+            <button
+              onClick={onClose}
+              className="px-4 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold cursor-pointer transition-colors"
+            >
+              Close
+            </button>
+          )}
         </div>
       </div>
+  );
+
+  return (
+    <>
+      {embedded ? (
+        panel
+      ) : (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs animate-in fade-in duration-150">
+          {panel}
+        </div>
+      )}
 
       {/* Edit Teacher Modal */}
       {editingTeacher && (
@@ -947,6 +978,6 @@ export const TeacherManagementModal: React.FC<TeacherManagementModalProps> = ({
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 };

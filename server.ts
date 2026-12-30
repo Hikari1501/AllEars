@@ -354,13 +354,30 @@ app.post('/api/auth/teacher-login', async (req: Request, res: Response) => {
   });
 });
 
-// Admin: Get all registered teachers (includes passwords if caller is Admin)
+// Helper to check if a verified DB teacher record holds administrator privileges
+function isAdminTeacherRecord(teacher: TeacherRecord | null | undefined): boolean {
+  if (!teacher) return false;
+  return Boolean(
+    teacher.isAdmin ||
+      teacher.email.toLowerCase() === 'chuckacr1501@gmail.com' ||
+      teacher.id === 'teacher-chuck'
+  );
+}
+
+// Strict Admin verification requiring an existing Admin record in DB
+async function verifyAdminRequester(req: Request): Promise<TeacherRecord | null> {
+  const teacher = await verifyTeacherOrAdminRequester(req);
+  if (!isAdminTeacherRecord(teacher)) return null;
+  return teacher;
+}
+
+// Admin: Get all registered teachers (includes passwords only if caller is a verified Admin)
 app.get('/api/auth/teachers', async (req: Request, res: Response) => {
   try {
-    const requester = getRequester(req);
+    const admin = await verifyAdminRequester(req);
     const teachers = await getAllTeachers();
 
-    if (requester.isAdmin) {
+    if (admin) {
       return res.json({ teachers, isCallerAdmin: true });
     }
 
@@ -381,8 +398,8 @@ app.get('/api/auth/teachers', async (req: Request, res: Response) => {
 
 // Admin: Authorize / create a new teacher account
 app.post('/api/auth/add-teacher', async (req: Request, res: Response) => {
-  const requester = getRequester(req);
-  if (!requester.isAdmin) {
+  const admin = await verifyAdminRequester(req);
+  if (!admin) {
     return res.status(403).json({
       error: 'Permission denied: Only administrators can create teacher accounts.',
     });
@@ -413,8 +430,8 @@ app.post('/api/auth/add-teacher', async (req: Request, res: Response) => {
 
 // Admin: Edit teacher account details (name, email, password, role)
 app.put('/api/auth/teachers/:id', async (req: Request, res: Response) => {
-  const requester = getRequester(req);
-  if (!requester.isAdmin) {
+  const admin = await verifyAdminRequester(req);
+  if (!admin) {
     return res.status(403).json({
       error: 'Teachers cannot edit information of admins and other teachers. Administrator permission is required.',
     });
@@ -442,8 +459,8 @@ app.put('/api/auth/teachers/:id', async (req: Request, res: Response) => {
 
 // Admin: Delete a teacher account
 app.delete('/api/auth/teachers/:id', async (req: Request, res: Response) => {
-  const requester = getRequester(req);
-  if (!requester.isAdmin) {
+  const admin = await verifyAdminRequester(req);
+  if (!admin) {
     return res.status(403).json({
       error: 'Permission denied: Only administrators can delete teacher accounts.',
     });
@@ -473,25 +490,23 @@ app.post('/api/auth/student-register', async (_req: Request, res: Response) => {
 });
 
 // Teacher / Admin: Get registered student accounts
-// - If caller is Admin: gets all students across all classes
-// - If caller is Teacher: gets only students assigned to their class
+// - If caller is verified Admin: gets all students across all classes
+// - If caller is verified Teacher: gets only students assigned to their class
 app.get('/api/teacher/students', async (req: Request, res: Response) => {
   try {
-    const requester = getRequester(req);
-    let students: StudentRecord[] = [];
-
-    if (requester.isAdmin) {
-      students = await getAllStudents();
-    } else if (requester.userId) {
-      students = await getAllStudents(requester.userId);
-    } else {
-      students = await getAllStudents();
+    const teacher = await verifyTeacherOrAdminRequester(req);
+    if (!teacher) {
+      return res.status(403).json({ error: 'Teacher or administrator access required.' });
     }
+    const callerIsAdmin = isAdminTeacherRecord(teacher);
+    const students = callerIsAdmin
+      ? await getAllStudents()
+      : await getAllStudents(teacher.id);
 
     res.json({
       students,
-      isCallerAdmin: requester.isAdmin,
-      callerTeacherId: requester.userId,
+      isCallerAdmin: callerIsAdmin,
+      callerTeacherId: teacher.id,
     });
   } catch (e) {
     console.error('[API] Error fetching student accounts:', e);
@@ -501,16 +516,20 @@ app.get('/api/teacher/students', async (req: Request, res: Response) => {
 
 // Teacher / Admin: Create a new student account (automatically assigned to teacher's class)
 app.post('/api/teacher/students', async (req: Request, res: Response) => {
+  const teacher = await verifyTeacherOrAdminRequester(req);
+  if (!teacher) {
+    return res.status(403).json({ error: 'Only teachers or administrators can create student accounts.' });
+  }
+  const callerIsAdmin = isAdminTeacherRecord(teacher);
+
   const { name, email, password, teacherId, teacherName, className } = req.body;
   if (!name || !email || !password) {
     return res.status(400).json({ error: 'Name, email/username, and password required' });
   }
 
-  const requester = getRequester(req);
-
   // If admin specified a specific teacher, use it; otherwise assign to the logged-in teacher
-  const assignedTeacherId = (requester.isAdmin && teacherId) ? teacherId : (requester.userId || 'teacher-chuck');
-  const assignedTeacherName = (requester.isAdmin && teacherName) ? teacherName : (requester.userName || 'Chuck');
+  const assignedTeacherId = (callerIsAdmin && teacherId) ? teacherId : teacher.id;
+  const assignedTeacherName = (callerIsAdmin && teacherName) ? teacherName : teacher.name;
   const assignedClassName = className || `${assignedTeacherName}'s Class`;
 
   const existing = await findStudent(email);
@@ -541,6 +560,12 @@ app.post('/api/teacher/students', async (req: Request, res: Response) => {
 // - Teacher can ONLY edit students in their class
 // - Admin can edit any student
 app.put('/api/teacher/students/:id', async (req: Request, res: Response) => {
+  const teacher = await verifyTeacherOrAdminRequester(req);
+  if (!teacher) {
+    return res.status(403).json({ error: 'Only teachers or administrators can edit student accounts.' });
+  }
+  const callerIsAdmin = isAdminTeacherRecord(teacher);
+
   const { id } = req.params;
   const { name, email, password, teacherId, teacherName, className } = req.body;
   if (!id) {
@@ -552,13 +577,11 @@ app.put('/api/teacher/students/:id', async (req: Request, res: Response) => {
     return res.status(404).json({ error: 'Student account not found.' });
   }
 
-  const requester = getRequester(req);
+  // Only the teacher of that class or an administrator can edit this student account
+  const isClassTeacher = existing.teacherId === teacher.id;
+  const isEmailMatch = existing.teacherId === teacher.email.toLowerCase();
 
-  // Requirement: "Only the teacher of that class can delete, edit username, display name, password of students in that class. Admins can edit any student"
-  const isClassTeacher = requester.userId && existing.teacherId === requester.userId;
-  const isEmailMatch = requester.userEmail && existing.teacherId === requester.userEmail;
-
-  if (!requester.isAdmin && !isClassTeacher && !isEmailMatch) {
+  if (!callerIsAdmin && !isClassTeacher && !isEmailMatch) {
     return res.status(403).json({
       error: 'Permission denied: Only the teacher of this class or an administrator can edit this student account.',
     });
@@ -575,9 +598,9 @@ app.put('/api/teacher/students/:id', async (req: Request, res: Response) => {
     name: name?.trim(),
     email: email?.trim(),
     password: password?.trim(),
-    teacherId: requester.isAdmin && teacherId ? teacherId : existing.teacherId,
-    teacherName: requester.isAdmin && teacherName ? teacherName : existing.teacherName,
-    className: requester.isAdmin && className ? className : existing.className,
+    teacherId: callerIsAdmin && teacherId ? teacherId : existing.teacherId,
+    teacherName: callerIsAdmin && teacherName ? teacherName : existing.teacherName,
+    className: callerIsAdmin && className ? className : existing.className,
   });
 
   res.json({ success: true, student: updated });
@@ -587,6 +610,12 @@ app.put('/api/teacher/students/:id', async (req: Request, res: Response) => {
 // - Teacher can ONLY delete students in their class
 // - Admin can delete any student
 app.delete('/api/teacher/students/:id', async (req: Request, res: Response) => {
+  const teacher = await verifyTeacherOrAdminRequester(req);
+  if (!teacher) {
+    return res.status(403).json({ error: 'Only teachers or administrators can delete student accounts.' });
+  }
+  const callerIsAdmin = isAdminTeacherRecord(teacher);
+
   const { id } = req.params;
   if (!id) {
     return res.status(400).json({ error: 'Student ID required' });
@@ -597,11 +626,10 @@ app.delete('/api/teacher/students/:id', async (req: Request, res: Response) => {
     return res.status(404).json({ error: 'Student account not found' });
   }
 
-  const requester = getRequester(req);
-  const isClassTeacher = requester.userId && existing.teacherId === requester.userId;
-  const isEmailMatch = requester.userEmail && existing.teacherId === requester.userEmail;
+  const isClassTeacher = existing.teacherId === teacher.id;
+  const isEmailMatch = existing.teacherId === teacher.email.toLowerCase();
 
-  if (!requester.isAdmin && !isClassTeacher && !isEmailMatch) {
+  if (!callerIsAdmin && !isClassTeacher && !isEmailMatch) {
     return res.status(403).json({
       error: 'Permission denied: Only the teacher of this class or an administrator can delete this student account.',
     });

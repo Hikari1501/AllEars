@@ -10,6 +10,7 @@ export type AppRoute =
   | { kind: 'listening' }
   | { kind: 'classroom' }
   | { kind: 'classroom-detail'; classId: string }
+  | { kind: 'admin' }
   | { kind: 'coming-soon'; moduleId: ComingSoonModuleId }
   | { kind: 'live-hub' }
   | { kind: 'live-room'; pin: string; view: 'default' | 'projector' };
@@ -21,6 +22,7 @@ const KNOWN_ROUTE_SEGMENTS = [
   'live',
   'listening',
   'classroom',
+  'admin',
   'vocabulary',
   'grammar',
   'reading',
@@ -140,6 +142,11 @@ export function parseAppRoute(
     return { kind: 'classroom' };
   }
 
+  // /admin
+  if (/^\/admin$/i.test(relativePath)) {
+    return { kind: 'admin' };
+  }
+
   // /vocabulary, /grammar, /reading, /speaking, /writing
   const moduleMatch = relativePath.match(/^\/([^/]+)$/i);
   if (moduleMatch) {
@@ -165,6 +172,9 @@ export function buildAppUrl(route: AppRoute): string {
   }
   if (route.kind === 'classroom-detail') {
     return `${base}/classroom/${encodeURIComponent(route.classId.trim())}`;
+  }
+  if (route.kind === 'admin') {
+    return `${base}/admin`;
   }
   if (route.kind === 'coming-soon') {
     return `${base}/${route.moduleId}`;

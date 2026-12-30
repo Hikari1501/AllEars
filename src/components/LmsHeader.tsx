@@ -4,7 +4,7 @@ import { AppRoute } from '../utils/liveRouting';
 import { Headphones, LogIn, LogOut, User } from 'lucide-react';
 
 interface LmsHeaderProps {
-  activeSection: 'home' | 'listening' | 'classroom' | 'coming-soon' | 'live';
+  activeSection: 'home' | 'listening' | 'classroom' | 'coming-soon' | 'live' | 'admin';
   currentUser: UserAccount;
   onNavigate: (route: AppRoute) => void;
   onOpenStudentAuth: () => void;
@@ -89,6 +89,15 @@ export const LmsHeader: React.FC<LmsHeaderProps> = ({
               />
             )}
           </button>
+          {isTeacher && isAdmin && (
+            <button
+              type="button"
+              onClick={() => onNavigate({ kind: 'admin' })}
+              className={navLinkClass(activeSection === 'admin')}
+            >
+              Admin
+            </button>
+          )}
         </nav>
 
         {/* Zone 3: Account Controls */}
@@ -185,6 +194,15 @@ export const LmsHeader: React.FC<LmsHeaderProps> = ({
             <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse shrink-0" />
           )}
         </button>
+        {isTeacher && isAdmin && (
+          <button
+            type="button"
+            onClick={() => onNavigate({ kind: 'admin' })}
+            className={navLinkClass(activeSection === 'admin')}
+          >
+            Admin
+          </button>
+        )}
       </div>
     </header>
   );

@@ -30,7 +30,7 @@ const githubPages404Plugin = (isDocsBuild: boolean, hasRepoBase: boolean) => ({
       (function () {
         var loc = window.location;
         var path = loc.pathname || '/';
-        var match = path.match(/^(\\/.*?)?\\/(live|listening|classroom|vocabulary|grammar|reading|speaking|writing)(\\/|$)/i);
+        var match = path.match(/^(\\/.*?)?\\/(live|listening|classroom|admin|vocabulary|grammar|reading|speaking|writing)(\\/|$)/i);
         var base = '/';
         var route = path;
         if (match) {

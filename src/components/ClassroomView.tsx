@@ -10,6 +10,7 @@ import {
 } from '../types';
 import { AppRoute } from '../utils/liveRouting';
 import { calculateTotalMaxPoints } from '../utils/scoring';
+import { StudentManagementModal } from './StudentManagementModal';
 import {
   AlertCircle,
   ArrowLeft,
@@ -40,6 +41,8 @@ interface ClassroomViewProps {
   selectedClassId: string | null;
   lessons: Lesson[];
   refreshToken?: number;
+  initialOverviewTab?: 'classes' | 'students';
+  onOverviewTabChange?: (tab: 'classes' | 'students') => void;
   onNavigate: (route: AppRoute) => void;
   onOpenStudentAuth: () => void;
   onOpenTeacherLogin: () => void;
@@ -113,6 +116,8 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
   selectedClassId,
   lessons,
   refreshToken = 0,
+  initialOverviewTab = 'classes',
+  onOverviewTabChange,
   onNavigate,
   onOpenStudentAuth,
   onOpenTeacherLogin,
@@ -129,12 +134,22 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
   );
 
   // Overview state
+  const [overviewTab, setOverviewTab] = useState<'classes' | 'students'>(initialOverviewTab);
   const [classes, setClasses] = useState<ClassroomClass[]>([]);
   const [isLoadingClasses, setIsLoadingClasses] = useState(false);
   const [overviewError, setOverviewError] = useState<string | null>(null);
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [isJoiningClass, setIsJoiningClass] = useState(false);
   const [joinFeedback, setJoinFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    setOverviewTab(initialOverviewTab);
+  }, [initialOverviewTab]);
+
+  const handleSelectOverviewTab = (tab: 'classes' | 'students') => {
+    setOverviewTab(tab);
+    onOverviewTabChange?.(tab);
+  };
 
   // Create class modal state
   const [isCreateClassOpen, setIsCreateClassOpen] = useState(false);
@@ -1618,43 +1633,77 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
   // CLASSES OVERVIEW (/classroom)
   // =====================================
   return (
-    <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-8">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 pb-5">
-        <div>
-          <h1 className="font-display font-extrabold text-3xl text-slate-900 tracking-tight">
-            Classroom
-          </h1>
-          <p className="text-sm text-slate-600 mt-1">
-            {isTeacher
-              ? 'Create classes, manage students, post announcements, and mark assignments.'
-              : 'View your classes, announcements, and assigned activities.'}
-          </p>
-        </div>
+    <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6">
+      <div className="space-y-5 border-b border-slate-200 pb-4">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div>
+            <h1 className="font-display font-extrabold text-3xl text-slate-900 tracking-tight">
+              Classroom
+            </h1>
+            <p className="text-sm text-slate-600 mt-1">
+              {isTeacher
+                ? 'Create classes, manage student accounts across the platform, post announcements, and mark assignments.'
+                : 'View your classes, announcements, and assigned activities.'}
+            </p>
+          </div>
 
-        {isTeacher && (
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={onOpenStudentManagement}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-xs font-bold transition-colors cursor-pointer"
-            >
-              <Users className="w-4 h-4 text-amber-600" />
-              <span>Manage Students</span>
-            </button>
+          {isTeacher && overviewTab === 'classes' && (
             <button
               type="button"
               onClick={() => {
                 setCreateClassError(null);
                 setIsCreateClassOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
             >
               <Plus className="w-4 h-4" />
               <span>Create Class</span>
             </button>
+          )}
+        </div>
+
+        {isTeacher && (
+          <div className="flex items-center gap-6 text-sm -mb-4">
+            <button
+              type="button"
+              onClick={() => handleSelectOverviewTab('classes')}
+              className={`pb-3 border-b-2 transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 ${
+                overviewTab === 'classes'
+                  ? 'border-amber-600 text-amber-800 font-bold'
+                  : 'border-transparent text-slate-600 hover:text-slate-900 font-medium'
+              }`}
+            >
+              <GraduationCap className="w-4 h-4" />
+              <span>Classes</span>
+              <span className="text-xs text-slate-400 tabular-nums">{classes.length}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSelectOverviewTab('students')}
+              className={`pb-3 border-b-2 transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 ${
+                overviewTab === 'students'
+                  ? 'border-amber-600 text-amber-800 font-bold'
+                  : 'border-transparent text-slate-600 hover:text-slate-900 font-medium'
+              }`}
+            >
+              <Users className="w-4 h-4" />
+              <span>Student Accounts</span>
+            </button>
           </div>
         )}
       </div>
+
+      {/* Embedded Student Account Manager inside Classroom */}
+      {isTeacher && overviewTab === 'students' ? (
+        <StudentManagementModal
+          embedded
+          currentUser={currentUser}
+          onStudentsChanged={() => {
+            loadDirectoryStudents();
+          }}
+        />
+      ) : (
+        <>
 
       {/* Student Join Code Bar */}
       {!isTeacher && (
@@ -1906,6 +1955,8 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
             </div>
           </form>
         </div>
+      )}
+        </>
       )}
     </main>
   );

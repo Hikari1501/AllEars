@@ -13,16 +13,22 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Public+Sans:ital,wght@0,400;0,500;0,600;1,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <script>
-      // Ensure trailing slash on GitHub Pages repository paths so asset URLs resolve cleanly
-      (function() {
-        var p = window.location.pathname;
-        if (p && !p.endsWith('/') && !p.split('/').pop().includes('.')) {
-          window.history.replaceState(null, '', p + '/' + window.location.search + window.location.hash);
+      // Restore clean SPA routes redirected from GitHub Pages 404.html (e.g., /live or /live/482910)
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        var route = params.get('__route');
+        if (route) {
+          params.delete('__route');
+          var base = window.location.pathname.replace(/\/$/, '');
+          var cleanRoute = route.charAt(0) === '/' ? route : '/' + route;
+          var remaining = params.toString();
+          var target = (base + cleanRoute || '/') + (remaining ? '?' + remaining : '') + window.location.hash;
+          window.history.replaceState(null, '', target);
         }
       })();
     </script>
-    <script type="module" crossorigin src="./assets/index-jru7UXno.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-Dy5A_9jl.css">
+    <script type="module" crossorigin src="./assets/index-D0UlZcr6.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-whEZdjX0.css">
   </head>
   <body>
     <div id="root">

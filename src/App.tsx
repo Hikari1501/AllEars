@@ -14,6 +14,7 @@ import { LmsHeader } from './components/LmsHeader';
 import { LmsHome } from './components/LmsHome';
 import { ComingSoonPage } from './components/ComingSoonPage';
 import { ClassroomView } from './components/ClassroomView';
+import { AdminPage } from './components/AdminPage';
 import { LiveHeader } from './components/LiveHeader';
 import { HomeworkPlayer } from './components/HomeworkPlayer';
 import { LiveClassroomTeacher } from './components/LiveClassroomTeacher';
@@ -22,9 +23,7 @@ import { LessonEditor } from './components/LessonEditor';
 import { ReportsView } from './components/ReportsView';
 import { JoinModal } from './components/JoinModal';
 import { TeacherLoginModal } from './components/TeacherLoginModal';
-import { TeacherManagementModal } from './components/TeacherManagementModal';
 import { StudentAccountModal } from './components/StudentAccountModal';
-import { StudentManagementModal } from './components/StudentManagementModal';
 import { LiveClassroomProjector } from './components/LiveClassroomProjector';
 import { ImportLessonModal } from './components/ImportLessonModal';
 import { ExportLessonModal } from './components/ExportLessonModal';
@@ -254,11 +253,10 @@ export default function App() {
   const [editingLesson, setEditingLesson] = useState<Lesson | null>(null);
   const [reportsLessonId, setReportsLessonId] = useState<string>(lessons[0]?.id || '');
 
-  // Modals
+  // Modals & Classroom Overview Tab
   const [isJoinModalOpen, setIsJoinModalOpen] = useState(false);
   const [isTeacherLoginOpen, setIsTeacherLoginOpen] = useState(false);
-  const [isTeacherManagementOpen, setIsTeacherManagementOpen] = useState(false);
-  const [isStudentManagementOpen, setIsStudentManagementOpen] = useState(false);
+  const [classroomOverviewTab, setClassroomOverviewTab] = useState<'classes' | 'students'>('classes');
   const [isStudentAccountOpen, setIsStudentAccountOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [exportingLesson, setExportingLesson] = useState<Lesson | null>(null);
@@ -1531,8 +1529,6 @@ export default function App() {
           }}
           currentUser={currentUser}
           onOpenTeacherLogin={() => setIsTeacherLoginOpen(true)}
-          onOpenTeacherManagement={() => setIsTeacherManagementOpen(true)}
-          onOpenStudentManagement={() => setIsStudentManagementOpen(true)}
           onOpenStudentAuth={() => setIsStudentAccountOpen(true)}
           onSignOut={handleSignOut}
           onOpenJoinModal={() => setIsJoinModalOpen(true)}
@@ -1544,6 +1540,8 @@ export default function App() {
           activeSection={
             appRoute.kind === 'classroom' || appRoute.kind === 'classroom-detail'
               ? 'classroom'
+              : appRoute.kind === 'admin'
+              ? 'admin'
               : appRoute.kind === 'coming-soon'
               ? 'coming-soon'
               : 'home'
@@ -1555,6 +1553,9 @@ export default function App() {
             setEditingLesson(null);
             if (route.kind === 'listening') {
               setCurrentTab('lessons');
+            }
+            if (route.kind === 'classroom') {
+              setClassroomOverviewTab('classes');
             }
             navigateToRoute(route);
           }}
@@ -1600,6 +1601,23 @@ export default function App() {
           />
         )}
 
+        {/* Admin Console (/admin — Admin Only) */}
+        {appRoute.kind === 'admin' && (
+          <AdminPage
+            currentUser={currentUser}
+            onNavigate={(route) => {
+              if (route.kind === 'listening') setCurrentTab('lessons');
+              navigateToRoute(route);
+            }}
+            onOpenTeacherLogin={() => setIsTeacherLoginOpen(true)}
+            onOpenClassroomStudents={() => {
+              setClassroomOverviewTab('students');
+              navigateToRoute({ kind: 'classroom' });
+            }}
+            onUserUpdated={(updated) => setCurrentUser(updated)}
+          />
+        )}
+
         {/* Classroom Hub & Detail (/classroom & /classroom/:classId) */}
         {(appRoute.kind === 'classroom' || appRoute.kind === 'classroom-detail') && (
           <ClassroomView
@@ -1609,13 +1627,18 @@ export default function App() {
             }
             lessons={lessons}
             refreshToken={classroomRefreshToken}
+            initialOverviewTab={classroomOverviewTab}
+            onOverviewTabChange={setClassroomOverviewTab}
             onNavigate={(route) => {
               if (route.kind === 'listening') setCurrentTab('lessons');
               navigateToRoute(route);
             }}
             onOpenStudentAuth={() => setIsStudentAccountOpen(true)}
             onOpenTeacherLogin={() => setIsTeacherLoginOpen(true)}
-            onOpenStudentManagement={() => setIsStudentManagementOpen(true)}
+            onOpenStudentManagement={() => {
+              setClassroomOverviewTab('students');
+              navigateToRoute({ kind: 'classroom' });
+            }}
             onStartAssignment={handleStartClassAssignment}
           />
         )}
@@ -2267,26 +2290,6 @@ export default function App() {
         <TeacherLoginModal
           onClose={() => setIsTeacherLoginOpen(false)}
           onSuccess={handleTeacherLoginSuccess}
-        />
-      )}
-
-      {/* Teacher Permission Management Modal */}
-      {isTeacherManagementOpen && (
-        <TeacherManagementModal
-          currentUser={currentUser}
-          onClose={() => setIsTeacherManagementOpen(false)}
-          onUserUpdated={(updated) => setCurrentUser(updated)}
-        />
-      )}
-
-      {/* Student Account Management Modal for Teachers */}
-      {isStudentManagementOpen && (
-        <StudentManagementModal
-          currentUser={currentUser}
-          onClose={() => {
-            setIsStudentManagementOpen(false);
-            setClassroomRefreshToken((n) => n + 1);
-          }}
         />
       )}
 

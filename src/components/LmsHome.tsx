@@ -11,6 +11,7 @@ import {
   LogIn,
   Mic,
   PenLine,
+  Shield,
   SpellCheck2,
   User,
 } from 'lucide-react';
@@ -42,6 +43,11 @@ export const LmsHome: React.FC<LmsHomeProps> = ({
 }) => {
   const isGuest =
     currentUser.role === 'student' && currentUser.id === 'student-guest';
+  const isAdmin = Boolean(
+    currentUser.role === 'teacher' &&
+      (currentUser.isAdmin ||
+        currentUser.email.toLowerCase() === 'chuckacr1501@gmail.com')
+  );
 
   return (
     <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-12">
@@ -170,6 +176,27 @@ export const LmsHome: React.FC<LmsHomeProps> = ({
               </button>
             );
           })}
+
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => onNavigate({ kind: 'admin' })}
+              className="group text-left rounded-2xl border p-5 sm:p-6 transition-all cursor-pointer flex flex-col justify-between min-h-[140px] bg-white border-slate-200 hover:border-amber-400 hover:bg-amber-50/30"
+            >
+              <div className="flex items-center justify-between">
+                <div className="w-10 h-10 rounded-xl flex items-center justify-center transition-colors bg-amber-100 text-amber-700 group-hover:bg-amber-500 group-hover:text-slate-950">
+                  <Shield className="w-5 h-5" />
+                </div>
+                <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5 text-slate-400 group-hover:text-amber-700" />
+              </div>
+
+              <div className="pt-5">
+                <div className="font-display font-bold text-lg text-slate-900 leading-tight">
+                  Admin
+                </div>
+              </div>
+            </button>
+          )}
         </div>
       </section>
     </main>

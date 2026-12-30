@@ -18,7 +18,9 @@ import { UserAccount } from '../types';
 
 interface StudentManagementModalProps {
   currentUser: UserAccount;
-  onClose: () => void;
+  onClose?: () => void;
+  embedded?: boolean;
+  onStudentsChanged?: () => void;
 }
 
 interface StudentItem {
@@ -41,7 +43,9 @@ interface TeacherOption {
 
 export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
   currentUser,
-  onClose,
+  onClose = () => {},
+  embedded = false,
+  onStudentsChanged,
 }) => {
   const isAdmin = Boolean(
     currentUser.isAdmin || currentUser.email.toLowerCase() === 'chuckacr1501@gmail.com'
@@ -172,6 +176,7 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
       setEmail('');
       setPassword('student123');
       fetchStudents();
+      onStudentsChanged?.();
       setTimeout(() => setStatusMessage(null), 5000);
     } catch (err) {
       console.error(err);
@@ -231,6 +236,7 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
       setStatusMessage(`Student account "${editName}" updated successfully.`);
       setEditingStudent(null);
       fetchStudents();
+      onStudentsChanged?.();
       setTimeout(() => setStatusMessage(null), 4000);
     } catch (err) {
       console.error(err);
@@ -260,6 +266,7 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
       if (res.ok) {
         setStatusMessage(`Student account "${student.name}" deleted.`);
         setStudents((prev) => prev.filter((s) => s.id !== student.id));
+        onStudentsChanged?.();
         setTimeout(() => setStatusMessage(null), 4000);
       } else {
         const data = await res.json().catch(() => ({}));
@@ -279,9 +286,14 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
     return stu.teacherId === selectedClassFilter;
   });
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs animate-in fade-in duration-150">
-      <div className="w-full max-w-2xl max-h-[92vh] flex flex-col bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden">
+  const panel = (
+      <div
+        className={
+          embedded
+            ? 'w-full flex flex-col bg-white border border-slate-200 rounded-2xl overflow-hidden'
+            : 'w-full max-w-2xl max-h-[92vh] flex flex-col bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden'
+        }
+      >
         {/* Header */}
         <div className="flex items-center justify-between p-5 border-b border-slate-100 bg-slate-50/70 shrink-0">
           <div className="flex items-center gap-3">
@@ -289,11 +301,11 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
               <Users className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="text-base font-bold text-slate-900">
                   {isAdmin
-                    ? 'Student Account Manager (Admin View)'
-                    : `${currentUser.name}'s Class — Students`}
+                    ? 'Student Account Manager'
+                    : `${currentUser.name}'s Students`}
                 </h3>
                 {isAdmin ? (
                   <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300">
@@ -307,21 +319,23 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
               </div>
               <p className="text-[11px] text-slate-500 mt-0.5">
                 {isAdmin
-                  ? 'Manage and edit all student accounts, credentials, and class assignments across the school.'
-                  : `Students created here belong to your class. Only you can edit their credentials or delete their accounts.`}
+                  ? 'Manage all student accounts, credentials, and teacher assignments across the entire learning platform.'
+                  : 'Student accounts created here work across the entire learning platform. Only you or an administrator can edit or delete them.'}
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {!embedded && (
+            <button
+              onClick={onClose}
+              className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
         {/* Scrollable Content */}
-        <div className="p-5 overflow-y-auto space-y-5">
+        <div className={`p-5 space-y-5 ${embedded ? '' : 'overflow-y-auto'}`}>
           {statusMessage && (
             <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl text-xs font-semibold flex items-center gap-2">
               <Check className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -473,7 +487,7 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
                 </p>
               </div>
             ) : (
-              <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden max-h-72 overflow-y-auto">
+              <div className={`divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden ${embedded ? '' : 'max-h-72 overflow-y-auto'}`}>
                 {displayedStudents.map((stu) => {
                   const hasPermission = canManageStudent(stu);
 
@@ -544,15 +558,28 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
 
         {/* Footer */}
         <div className="p-4 border-t border-slate-100 bg-slate-50 flex items-center justify-between shrink-0 text-xs text-slate-500">
-          <span>Self-registration is locked; only authorized class teachers and admins can create logins.</span>
-          <button
-            onClick={onClose}
-            className="px-4 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold cursor-pointer transition-colors"
-          >
-            Close
-          </button>
+          <span>Self-registration is locked; only authorized teachers and admins can create logins for the platform.</span>
+          {!embedded && (
+            <button
+              onClick={onClose}
+              className="px-4 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold cursor-pointer transition-colors"
+            >
+              Close
+            </button>
+          )}
         </div>
       </div>
+  );
+
+  return (
+    <>
+      {embedded ? (
+        panel
+      ) : (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs animate-in fade-in duration-150">
+          {panel}
+        </div>
+      )}
 
       {/* Edit Student Modal */}
       {editingStudent && (
@@ -659,6 +686,6 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 };
