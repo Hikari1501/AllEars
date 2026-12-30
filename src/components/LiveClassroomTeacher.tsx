@@ -11,6 +11,7 @@ import { InteractiveCaptions } from './InteractiveCaptions';
 import { VocabPopover } from './VocabPopover';
 import { getQuestionMaxPoints } from '../utils/scoring';
 import { formatTipTimestampRange, normalizeTipTimestamp } from '../utils/tipTimestamps';
+import { buildAppUrl, buildLiveShareUrl } from '../utils/liveRouting';
 import {
   Users,
   Copy,
@@ -285,7 +286,7 @@ export const LiveClassroomTeacher: React.FC<LiveClassroomTeacherProps> = ({
   };
 
   const copyRoomLink = () => {
-    const url = `${window.location.origin}/?join=${pin}`;
+    const url = buildLiveShareUrl(pin);
     navigator.clipboard.writeText(url);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
@@ -347,7 +348,7 @@ export const LiveClassroomTeacher: React.FC<LiveClassroomTeacherProps> = ({
         <div className="flex items-center gap-3 flex-wrap">
           {/* External Tab Link for Screen Sharing */}
           <a
-            href={`/?projector=${pin}`}
+            href={buildAppUrl({ kind: 'live-room', pin, view: 'projector' })}
             target="_blank"
             rel="noopener noreferrer"
             className="flex items-center gap-1.5 px-3.5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-xs font-bold transition-colors shadow-2xs"

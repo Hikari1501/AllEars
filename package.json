@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "vite build && vite build --outDir docs && cp docs/index.html docs/404.html 2>/dev/null || true && touch docs/.nojekyll",
-    "build:docs": "vite build --outDir docs && cp docs/index.html docs/404.html 2>/dev/null || true && touch docs/.nojekyll",
+    "build": "vite build && vite build --outDir docs && touch docs/.nojekyll",
+    "build:docs": "vite build --outDir docs && touch docs/.nojekyll",
     "start": "tsx server.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist docs server.js",

@@ -43,6 +43,9 @@ import {
   getStudentSavedVocab,
   saveStudentSavedVocabWord,
   deleteStudentSavedVocabWord,
+  loadPersistedLiveSessionsFromDb,
+  upsertLiveSessionInDb,
+  markLiveSessionEndedInDb,
   syncStudentSavedVocab,
 } from './server/db.ts';
 import {
@@ -205,6 +208,8 @@ try {
   console.warn('Could not load persisted live sessions:', e);
 }
 
+const liveSyncTimers: Record<string, ReturnType<typeof setTimeout>> = {};
+
 function persistLiveSessions() {
   try {
     fs.writeFileSync(
@@ -215,6 +220,33 @@ function persistLiveSessions() {
   } catch (e) {
     console.warn('Could not persist live sessions to disk:', e);
   }
+}
+
+function persistLiveSession(pin: string, options: { immediate?: boolean } = {}) {
+  const { immediate = true } = options;
+  persistLiveSessions();
+
+  const session = liveSessions[pin];
+  if (!session) return;
+
+  if (immediate) {
+    if (liveSyncTimers[pin]) {
+      clearTimeout(liveSyncTimers[pin]);
+      delete liveSyncTimers[pin];
+    }
+    void upsertLiveSessionInDb(session);
+    return;
+  }
+
+  // Throttle frequent playback time ticks so free-tier Postgres stays responsive
+  if (liveSyncTimers[pin]) return;
+  liveSyncTimers[pin] = setTimeout(() => {
+    delete liveSyncTimers[pin];
+    const latest = liveSessions[pin];
+    if (latest && !latest.isCompleted) {
+      void upsertLiveSessionInDb(latest);
+    }
+  }, 3000);
 }
 
 // Helper to extract authenticated teacher / admin identity from headers or body
@@ -790,9 +822,15 @@ async function archiveLiveSession(session: LiveSession) {
 
   await saveSessionReport(report);
 
-  endedSessionPins[session.pin] = Date.now();
+  const endedAt = Date.now();
+  endedSessionPins[session.pin] = endedAt;
+  if (liveSyncTimers[session.pin]) {
+    clearTimeout(liveSyncTimers[session.pin]);
+    delete liveSyncTimers[session.pin];
+  }
   delete liveSessions[session.pin];
   persistLiveSessions();
+  await markLiveSessionEndedInDb(session.pin, session.lessonId, session.teacherId, endedAt);
 
   return report;
 }
@@ -835,7 +873,7 @@ app.post('/api/live/create', async (req: Request, res: Response) => {
     createdAt: Date.now(),
   };
 
-  persistLiveSessions();
+  persistLiveSession(pin, { immediate: true });
 
   res.json({ success: true, session: liveSessions[pin] });
 });
@@ -912,7 +950,7 @@ app.post('/api/live/join', (req: Request, res: Response) => {
     joinedAt: Date.now(),
   };
   session.lastUpdated = Date.now();
-  persistLiveSessions();
+  persistLiveSession(pin, { immediate: true });
 
   res.json({ success: true, studentId: id, session });
 });
@@ -925,29 +963,33 @@ const handleUpdateSessionState = (req: Request, res: Response) => {
     return res.status(404).json({ error: 'Session not found' });
   }
 
+  let hasImportantChange = false;
   if (currentTime !== undefined) session.currentTime = currentTime;
-  if (isPlaying !== undefined) session.isPlaying = isPlaying;
-  if (playbackSpeed !== undefined) session.playbackSpeed = playbackSpeed;
-  if (currentQuestionId !== undefined) session.currentQuestionId = currentQuestionId;
-  if (isCompleted !== undefined) session.isCompleted = isCompleted;
-  if (allowEditAnswer !== undefined) session.allowEditAnswer = Boolean(allowEditAnswer);
-  if (allowStudentCaptions !== undefined) session.allowStudentCaptions = Boolean(allowStudentCaptions);
-  if (allowStudentVideo !== undefined) session.allowStudentVideo = Boolean(allowStudentVideo);
-  if (autoPauseAtCheckpoints !== undefined) session.autoPauseAtCheckpoints = Boolean(autoPauseAtCheckpoints);
+  if (isPlaying !== undefined) { session.isPlaying = isPlaying; hasImportantChange = true; }
+  if (playbackSpeed !== undefined) { session.playbackSpeed = playbackSpeed; hasImportantChange = true; }
+  if (currentQuestionId !== undefined) { session.currentQuestionId = currentQuestionId; hasImportantChange = true; }
+  if (isCompleted !== undefined) { session.isCompleted = isCompleted; hasImportantChange = true; }
+  if (allowEditAnswer !== undefined) { session.allowEditAnswer = Boolean(allowEditAnswer); hasImportantChange = true; }
+  if (allowStudentCaptions !== undefined) { session.allowStudentCaptions = Boolean(allowStudentCaptions); hasImportantChange = true; }
+  if (allowStudentVideo !== undefined) { session.allowStudentVideo = Boolean(allowStudentVideo); hasImportantChange = true; }
+  if (autoPauseAtCheckpoints !== undefined) { session.autoPauseAtCheckpoints = Boolean(autoPauseAtCheckpoints); hasImportantChange = true; }
   if (Array.isArray(revealedKeyQuestionIds)) {
     session.revealedKeyQuestionIds = revealedKeyQuestionIds.filter((id) => typeof id === 'string');
+    hasImportantChange = true;
   }
   if (activeVocabWord !== undefined) {
     session.activeVocabWord = activeVocabWord;
     if (activeVocabWord) {
       session.isPlaying = false;
     }
+    hasImportantChange = true;
   }
   if (activeStudentResponse !== undefined) {
     session.activeStudentResponse = activeStudentResponse;
+    hasImportantChange = true;
   }
   session.lastUpdated = Date.now();
-  persistLiveSessions();
+  persistLiveSession(pin, { immediate: hasImportantChange });
 
   res.json({ success: true, session });
 };
@@ -983,7 +1025,7 @@ app.post('/api/live/show-key', (req: Request, res: Response) => {
     }
   }
   session.lastUpdated = Date.now();
-  persistLiveSessions();
+  persistLiveSession(pin, { immediate: true });
 
   res.json({ success: true, session });
 });
@@ -1006,7 +1048,7 @@ app.post('/api/live/reveal-feedback', (req: Request, res: Response) => {
     }
   }
   session.lastUpdated = Date.now();
-  persistLiveSessions();
+  persistLiveSession(pin, { immediate: true });
 
   res.json({ success: true, session });
 });
@@ -1037,7 +1079,7 @@ app.post('/api/live/submit-answer', (req: Request, res: Response) => {
   };
   session.students[studentId].score += (points || 0);
   session.lastUpdated = Date.now();
-  persistLiveSessions();
+  persistLiveSession(pin, { immediate: true });
 
   res.json({ success: true, session });
 });
@@ -1073,7 +1115,7 @@ app.post('/api/live/add-bot-students', (req: Request, res: Response) => {
   });
 
   session.lastUpdated = Date.now();
-  persistLiveSessions();
+  persistLiveSession(pin, { immediate: true });
   res.json({ success: true, added, session });
 });
 
@@ -1132,7 +1174,7 @@ app.post('/api/live/bot-answer', async (req: Request, res: Response) => {
   });
 
   session.lastUpdated = Date.now();
-  persistLiveSessions();
+  persistLiveSession(pin, { immediate: true });
   res.json({ success: true, session });
 });
 
@@ -2259,6 +2301,19 @@ app.post('/api/admin/migrate-to-supabase', async (req: Request, res: Response) =
 async function startServer() {
   // Initialize Database tables and seeds (Supabase / Render PostgreSQL or fallback)
   await initDatabase(INITIAL_LESSONS);
+
+  // Hydrate active and recently ended live sessions from Supabase / PostgreSQL when active
+  const dbLiveState = await loadPersistedLiveSessionsFromDb();
+  if (dbLiveState) {
+    Object.keys(liveSessions).forEach((k) => delete liveSessions[k]);
+    Object.keys(endedSessionPins).forEach((k) => delete endedSessionPins[k]);
+    Object.assign(liveSessions, dbLiveState.liveSessions);
+    Object.assign(endedSessionPins, dbLiveState.endedSessionPins);
+    persistLiveSessions();
+    console.log(
+      `[Live] Hydrated ${Object.keys(dbLiveState.liveSessions).length} active and ${Object.keys(dbLiveState.endedSessionPins).length} ended live session(s) from PostgreSQL.`
+    );
+  }
 
   const isDev = process.env.NODE_ENV !== 'production';
 

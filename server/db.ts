@@ -209,6 +209,18 @@ export const SCHEMA_AND_MIGRATIONS_SQL = `
   );
   CREATE INDEX IF NOT EXISTS idx_student_vocab_student_id ON student_vocab(student_id);
 
+  CREATE TABLE IF NOT EXISTS live_sessions (
+    pin VARCHAR(32) PRIMARY KEY,
+    lesson_id VARCHAR(128),
+    teacher_id VARCHAR(128),
+    is_completed BOOLEAN DEFAULT FALSE,
+    session_data JSONB,
+    ended_at BIGINT,
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS idx_live_sessions_teacher_active ON live_sessions(teacher_id, is_completed);
+
   -- Self-healing schema migrations for Render & Supabase tables
   ALTER TABLE students ADD COLUMN IF NOT EXISTS teacher_id VARCHAR(128);
   ALTER TABLE students ADD COLUMN IF NOT EXISTS teacher_name TEXT;
@@ -246,6 +258,7 @@ export const SCHEMA_AND_MIGRATIONS_SQL = `
       ALTER TABLE student_lessons ENABLE ROW LEVEL SECURITY;
       ALTER TABLE session_reports ENABLE ROW LEVEL SECURITY;
       ALTER TABLE student_vocab ENABLE ROW LEVEL SECURITY;
+      ALTER TABLE live_sessions ENABLE ROW LEVEL SECURITY;
     END IF;
   EXCEPTION WHEN OTHERS THEN
     NULL;
@@ -1370,6 +1383,90 @@ export async function syncStudentSavedVocab(
   }
 
   return await getStudentSavedVocab(studentId);
+}
+
+// ==========================================
+// Live Classroom Session Persistence (Supabase / PostgreSQL)
+// ==========================================
+
+const ENDED_PIN_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+
+export async function loadPersistedLiveSessionsFromDb(): Promise<{
+  liveSessions: Record<string, any>;
+  endedSessionPins: Record<string, number>;
+} | null> {
+  if (!isPostgresActive || !pool) return null;
+  try {
+    const cutoff = Date.now() - ENDED_PIN_RETENTION_MS;
+    await pool.query(
+      'DELETE FROM live_sessions WHERE is_completed = TRUE AND ended_at IS NOT NULL AND ended_at < $1',
+      [cutoff]
+    );
+    const { rows } = await pool.query(
+      'SELECT pin, is_completed, session_data, ended_at FROM live_sessions'
+    );
+    const liveSessions: Record<string, any> = {};
+    const endedSessionPins: Record<string, number> = {};
+    for (const row of rows) {
+      if (row.is_completed) {
+        endedSessionPins[row.pin] = Number(row.ended_at || Date.now());
+      } else if (row.session_data && typeof row.session_data === 'object') {
+        liveSessions[row.pin] = row.session_data;
+      }
+    }
+    return { liveSessions, endedSessionPins };
+  } catch (e) {
+    console.error('[DB] Error loading live sessions from PostgreSQL:', e);
+    return null;
+  }
+}
+
+export async function upsertLiveSessionInDb(session: any): Promise<void> {
+  if (!isPostgresActive || !pool || !session?.pin) return;
+  try {
+    await pool.query(
+      `INSERT INTO live_sessions (pin, lesson_id, teacher_id, is_completed, session_data, ended_at, updated_at)
+       VALUES ($1, $2, $3, FALSE, $4, NULL, CURRENT_TIMESTAMP)
+       ON CONFLICT (pin) DO UPDATE SET
+         lesson_id = EXCLUDED.lesson_id,
+         teacher_id = EXCLUDED.teacher_id,
+         is_completed = FALSE,
+         session_data = EXCLUDED.session_data,
+         ended_at = NULL,
+         updated_at = CURRENT_TIMESTAMP`,
+      [
+        session.pin,
+        session.lessonId || null,
+        session.teacherId || null,
+        JSON.stringify(session),
+      ]
+    );
+  } catch (e) {
+    console.error('[DB] Error saving live session to PostgreSQL:', e);
+  }
+}
+
+export async function markLiveSessionEndedInDb(
+  pin: string,
+  lessonId?: string,
+  teacherId?: string,
+  endedAt: number = Date.now()
+): Promise<void> {
+  if (!isPostgresActive || !pool || !pin) return;
+  try {
+    await pool.query(
+      `INSERT INTO live_sessions (pin, lesson_id, teacher_id, is_completed, session_data, ended_at, updated_at)
+       VALUES ($1, $2, $3, TRUE, NULL, $4, CURRENT_TIMESTAMP)
+       ON CONFLICT (pin) DO UPDATE SET
+         is_completed = TRUE,
+         session_data = NULL,
+         ended_at = EXCLUDED.ended_at,
+         updated_at = CURRENT_TIMESTAMP`,
+      [pin, lessonId || null, teacherId || null, endedAt]
+    );
+  } catch (e) {
+    console.error('[DB] Error marking live session ended in PostgreSQL:', e);
+  }
 }
 
 
