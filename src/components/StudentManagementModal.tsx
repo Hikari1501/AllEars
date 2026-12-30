@@ -6,13 +6,10 @@ import {
   Trash2,
   Check,
   AlertCircle,
-  Shield,
   KeyRound,
   Mail,
   User,
   Pencil,
-  School,
-  Lock,
 } from 'lucide-react';
 import { UserAccount } from '../types';
 
@@ -28,17 +25,7 @@ interface StudentItem {
   name: string;
   email: string;
   password?: string;
-  teacherId?: string;
-  teacherName?: string;
-  className?: string;
   createdAt?: string;
-}
-
-interface TeacherOption {
-  id: string;
-  name: string;
-  email: string;
-  isAdmin?: boolean;
 }
 
 export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
@@ -52,21 +39,17 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
   );
 
   const [students, setStudents] = useState<StudentItem[]>([]);
-  const [teachers, setTeachers] = useState<TeacherOption[]>([]);
-  const [selectedClassFilter, setSelectedClassFilter] = useState<string>('all');
 
   // Create form state
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('student123');
-  const [assignedTeacherId, setAssignedTeacherId] = useState<string>(currentUser.id);
 
   // Edit modal state
   const [editingStudent, setEditingStudent] = useState<StudentItem | null>(null);
   const [editName, setEditName] = useState('');
   const [editEmail, setEditEmail] = useState('');
   const [editPassword, setEditPassword] = useState('');
-  const [editTeacherId, setEditTeacherId] = useState('');
 
   const [isLoading, setIsLoading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -82,20 +65,6 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
     'x-user-email': currentUser.email,
     'x-user-name': currentUser.name,
     'x-is-admin': String(isAdmin),
-  };
-
-  const fetchTeachers = async () => {
-    try {
-      const res = await fetch('/api/auth/teachers', { headers: authHeaders });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.teachers && Array.isArray(data.teachers)) {
-          setTeachers(data.teachers);
-        }
-      }
-    } catch (e) {
-      console.warn('Could not fetch teachers list:', e);
-    }
   };
 
   const fetchStudents = async () => {
@@ -119,18 +88,7 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
 
   useEffect(() => {
     fetchStudents();
-    if (isAdmin) {
-      fetchTeachers();
-    }
   }, [currentUser.id]);
-
-  const canManageStudent = (stu: StudentItem): boolean => {
-    if (isAdmin) return true;
-    return Boolean(
-      (stu.teacherId && stu.teacherId === currentUser.id) ||
-      (stu.teacherId && stu.teacherId === currentUser.email)
-    );
-  };
 
   const handleCreateStudent = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -142,12 +100,6 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
     setIsSubmitting(true);
     setErrorMessage(null);
 
-    // Determine target teacher
-    const targetTeacher = teachers.find((t) => t.id === assignedTeacherId) || {
-      id: currentUser.id,
-      name: currentUser.name,
-    };
-
     try {
       const res = await fetch('/api/teacher/students', {
         method: 'POST',
@@ -156,9 +108,6 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
           name: name.trim(),
           email: email.trim(),
           password: password.trim(),
-          teacherId: isAdmin && assignedTeacherId ? targetTeacher.id : currentUser.id,
-          teacherName: isAdmin && assignedTeacherId ? targetTeacher.name : currentUser.name,
-          className: `${isAdmin && assignedTeacherId ? targetTeacher.name : currentUser.name}'s Class`,
         }),
       });
 
@@ -170,7 +119,7 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
       }
 
       setStatusMessage(
-        `Student "${name}" assigned to ${data.student.className || `${currentUser.name}'s Class`}! Password: ${password}`
+        `Student account "${name.trim()}" created! Password: ${password.trim()}`
       );
       setName('');
       setEmail('');
@@ -191,7 +140,6 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
     setEditName(student.name);
     setEditEmail(student.email);
     setEditPassword(student.password || '');
-    setEditTeacherId(student.teacherId || currentUser.id);
     setErrorMessage(null);
   };
 
@@ -206,8 +154,6 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
     setIsUpdating(true);
     setErrorMessage(null);
 
-    const targetTeacher = teachers.find((t) => t.id === editTeacherId);
-
     try {
       const res = await fetch(`/api/teacher/students/${editingStudent.id}`, {
         method: 'PUT',
@@ -216,13 +162,6 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
           name: editName.trim(),
           email: editEmail.trim(),
           password: editPassword.trim(),
-          ...(isAdmin && editTeacherId
-            ? {
-                teacherId: editTeacherId,
-                teacherName: targetTeacher?.name || editingStudent.teacherName,
-                className: targetTeacher ? `${targetTeacher.name}'s Class` : editingStudent.className,
-              }
-            : {}),
         }),
       });
 
@@ -249,7 +188,7 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
   const handleDeleteStudent = async (student: StudentItem) => {
     if (
       !window.confirm(
-        `Are you sure you want to delete student account "${student.name}" (${student.email}) from ${student.className || "the class"}?`
+        `Are you sure you want to delete student account "${student.name}" (${student.email})?`
       )
     ) {
       return;
@@ -280,12 +219,6 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
     }
   };
 
-  // Filter students if an admin chooses a specific class filter
-  const displayedStudents = students.filter((stu) => {
-    if (!isAdmin || selectedClassFilter === 'all') return true;
-    return stu.teacherId === selectedClassFilter;
-  });
-
   const panel = (
       <div
         className={
@@ -303,24 +236,11 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="text-base font-bold text-slate-900">
-                  {isAdmin
-                    ? 'Student Account Manager'
-                    : `${currentUser.name}'s Students`}
+                  Student Account Manager
                 </h3>
-                {isAdmin ? (
-                  <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300">
-                    Admin
-                  </span>
-                ) : (
-                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-200 text-slate-700">
-                    Class Teacher
-                  </span>
-                )}
               </div>
               <p className="text-[11px] text-slate-500 mt-0.5">
-                {isAdmin
-                  ? 'Manage all student accounts, credentials, and teacher assignments across the entire learning platform.'
-                  : 'Student accounts created here work across the entire learning platform. Only you or an administrator can edit or delete them.'}
+                Manage all student accounts and login credentials across the entire learning platform.
               </p>
             </div>
           </div>
@@ -352,19 +272,12 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
 
           {/* Create Student Form */}
           <form onSubmit={handleCreateStudent} className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
-            <div className="flex items-center justify-between">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-                <UserPlus className="w-3.5 h-3.5 text-amber-600" />
-                <span>Create Student Account</span>
-              </h4>
-              <span className="text-[10px] text-amber-800 font-semibold bg-amber-100/70 px-2 py-0.5 rounded-full border border-amber-200">
-                Assigned to: {isAdmin && assignedTeacherId !== currentUser.id
-                  ? (teachers.find((t) => t.id === assignedTeacherId)?.name || 'Selected') + "'s Class"
-                  : `${currentUser.name}'s Class`}
-              </span>
-            </div>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+              <UserPlus className="w-3.5 h-3.5 text-amber-600" />
+              <span>Create Student Account</span>
+            </h4>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <div>
                 <label className="text-slate-700 block mb-1 font-semibold">Student Full Name</label>
                 <div className="relative">
@@ -375,7 +288,7 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
                     onChange={(e) => setName(e.target.value)}
                     placeholder="e.g. Maya Chen"
                     required
-                    className="w-full pl-8 pr-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-amber-500 focus:outline-hidden"
+                    className="w-full pl-8 pr-2.5 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-amber-500 focus:outline-hidden"
                   />
                 </div>
               </div>
@@ -390,13 +303,11 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="maya.chen@school.edu"
                     required
-                    className="w-full pl-8 pr-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-amber-500 focus:outline-hidden"
+                    className="w-full pl-8 pr-2.5 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-amber-500 focus:outline-hidden"
                   />
                 </div>
               </div>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
                 <label className="text-slate-700 block mb-1 font-semibold">Assigned Password</label>
                 <div className="relative">
@@ -406,41 +317,18 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
-                    className="w-full pl-8 pr-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-mono text-xs focus:ring-1 focus:ring-amber-500 focus:outline-hidden"
+                    className="w-full pl-8 pr-2.5 py-2 bg-white border border-slate-200 rounded-lg font-mono text-xs focus:ring-1 focus:ring-amber-500 focus:outline-hidden"
                   />
                 </div>
               </div>
-
-              {isAdmin && (
-                <div>
-                  <label className="text-slate-700 block mb-1 font-semibold">Assign to Teacher's Class</label>
-                  <div className="relative">
-                    <School className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <select
-                      value={assignedTeacherId}
-                      onChange={(e) => setAssignedTeacherId(e.target.value)}
-                      className="w-full pl-8 pr-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-amber-500 focus:outline-hidden"
-                    >
-                      <option value={currentUser.id}>{currentUser.name} (Your Class)</option>
-                      {teachers
-                        .filter((t) => t.id !== currentUser.id)
-                        .map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name}'s Class ({t.email})
-                          </option>
-                        ))}
-                    </select>
-                  </div>
-                </div>
-              )}
             </div>
 
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg text-xs font-bold transition-colors cursor-pointer shadow-xs disabled:opacity-50"
+              className="w-full py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg text-xs font-bold transition-colors cursor-pointer shadow-xs disabled:opacity-50"
             >
-              {isSubmitting ? 'Creating Student Account...' : '+ Create Student Account for Class'}
+              {isSubmitting ? 'Creating Student Account...' : '+ Create Student Account'}
             </button>
           </form>
 
@@ -448,109 +336,67 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
           <div className="space-y-2.5">
             <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-600 flex-wrap gap-2">
               <div className="flex items-center gap-2">
-                <span>
-                  {isAdmin
-                    ? `All Student Accounts (${displayedStudents.length})`
-                    : `My Class Students (${displayedStudents.length})`}
-                </span>
+                <span className="tabular-nums">Student Accounts ({students.length})</span>
                 {isLoading && <span className="text-[11px] text-slate-400 font-normal lowercase">refreshing...</span>}
               </div>
-
-              {isAdmin && teachers.length > 0 && (
-                <div className="flex items-center gap-1.5 text-xs normal-case font-normal">
-                  <span className="text-slate-400 text-[11px]">Filter class:</span>
-                  <select
-                    value={selectedClassFilter}
-                    onChange={(e) => setSelectedClassFilter(e.target.value)}
-                    className="p-1 text-xs bg-slate-50 border border-slate-200 rounded-md font-semibold text-slate-700 focus:outline-hidden"
-                  >
-                    <option value="all">All Classes</option>
-                    <option value={currentUser.id}>{currentUser.name}'s Class (Mine)</option>
-                    {teachers
-                      .filter((t) => t.id !== currentUser.id)
-                      .map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name}'s Class
-                        </option>
-                      ))}
-                  </select>
-                </div>
-              )}
             </div>
 
-            {displayedStudents.length === 0 ? (
+            {students.length === 0 ? (
               <div className="text-center py-8 bg-slate-50 border border-dashed border-slate-200 rounded-xl text-xs text-slate-500 space-y-1">
                 <Users className="w-6 h-6 mx-auto text-slate-400" />
-                <p>No student accounts in this class yet.</p>
+                <p>No student accounts yet.</p>
                 <p className="text-amber-700 font-semibold">
                   Use the form above to create student logins.
                 </p>
               </div>
             ) : (
               <div className={`divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden ${embedded ? '' : 'max-h-72 overflow-y-auto'}`}>
-                {displayedStudents.map((stu) => {
-                  const hasPermission = canManageStudent(stu);
-
-                  return (
-                    <div
-                      key={stu.id}
-                      className="p-3 flex items-center justify-between gap-3 text-xs bg-white hover:bg-slate-50 transition-colors"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-7 h-7 rounded-lg bg-amber-100 text-amber-900 font-bold flex items-center justify-center text-xs shrink-0">
-                          {stu.name.charAt(0).toUpperCase()}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="font-bold text-slate-900 flex items-center gap-1.5 truncate">
-                            <span className="truncate">{stu.name}</span>
-                            <span className="text-[10px] px-1.5 py-0.2 rounded font-semibold bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
-                              {stu.className || `${stu.teacherName || 'Chuck'}'s Class`}
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-slate-500 font-mono truncate flex items-center gap-2 mt-0.5">
-                            <span>User: {stu.email}</span>
-                            {stu.password && hasPermission && (
-                              <span className="text-[10px] text-slate-400 bg-slate-50 px-1 rounded border border-slate-150">
-                                Pass: {stu.password}
-                              </span>
-                            )}
-                          </div>
-                        </div>
+                {students.map((stu) => (
+                  <div
+                    key={stu.id}
+                    className="p-3 flex items-center justify-between gap-3 text-xs bg-white hover:bg-slate-50 transition-colors"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-900 font-bold flex items-center justify-center text-xs shrink-0">
+                        {stu.name.charAt(0).toUpperCase()}
                       </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {hasPermission ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEdit(stu)}
-                              className="p-1.5 text-slate-500 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
-                              title={`Edit credentials for ${stu.name}`}
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={deletingId === stu.id}
-                              onClick={() => handleDeleteStudent(stu)}
-                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                              title={`Delete account for ${stu.name}`}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </>
-                        ) : (
-                          <span
-                            className="p-1 text-slate-300"
-                            title="Only the teacher of this class or an administrator can edit/delete this student"
-                          >
-                            <Lock className="w-3.5 h-3.5" />
-                          </span>
-                        )}
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 truncate">
+                          {stu.name}
+                        </div>
+                        <div className="text-[11px] text-slate-500 font-mono truncate mt-0.5 tabular-nums">
+                          <span>User: {stu.email}</span>
+                          {stu.password && (
+                            <>
+                              <span className="mx-1.5 text-slate-300">·</span>
+                              <span className="text-slate-400">Pass: {stu.password}</span>
+                            </>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  );
-                })}
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(stu)}
+                        className="p-1.5 text-slate-500 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
+                        title={`Edit credentials for ${stu.name}`}
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deletingId === stu.id}
+                        onClick={() => handleDeleteStudent(stu)}
+                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                        title={`Delete account for ${stu.name}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </div>
@@ -645,26 +491,6 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
                   />
                 </div>
               </div>
-
-              {isAdmin && teachers.length > 0 && (
-                <div>
-                  <label className="text-slate-700 block mb-1 font-semibold">Assigned Class / Teacher</label>
-                  <select
-                    value={editTeacherId}
-                    onChange={(e) => setEditTeacherId(e.target.value)}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:bg-white focus:ring-1 focus:ring-amber-500 focus:outline-hidden"
-                  >
-                    <option value={currentUser.id}>{currentUser.name} (Your Class)</option>
-                    {teachers
-                      .filter((t) => t.id !== currentUser.id)
-                      .map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name}'s Class ({t.email})
-                        </option>
-                      ))}
-                  </select>
-                </div>
-              )}
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
                 <button

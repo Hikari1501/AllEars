@@ -879,6 +879,8 @@ export default function App() {
       title: assignment.title,
       dueAt: assignment.dueAt,
       maxScore: assignment.maxScore,
+      allowEditAnswers: assignment.allowEditAnswers !== false,
+      allowRetry: assignment.allowRetry !== false,
     });
     setActiveHomeworkLesson(targetLesson);
     setCurrentTab('lessons');
@@ -915,7 +917,7 @@ export default function App() {
       const ctx = activeAssignmentContext;
       setSubmissions((prev) => [submission, ...prev]);
       try {
-        await fetch(
+        const res = await fetch(
           `/api/assignments/${encodeURIComponent(ctx.assignmentId)}/submit`,
           {
             method: 'POST',
@@ -933,10 +935,18 @@ export default function App() {
             }),
           }
         );
-        setImportNotification(
-          `Submitted "${ctx.title}" (${submission.totalScore}/${submission.maxScore} pts) to ${ctx.className}!`
-        );
-        setTimeout(() => setImportNotification(null), 4500);
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          setImportNotification(
+            errData?.error || `Could not submit "${ctx.title}".`
+          );
+          setTimeout(() => setImportNotification(null), 4500);
+        } else {
+          setImportNotification(
+            `Submitted "${ctx.title}" (${submission.totalScore}/${submission.maxScore} pts) to ${ctx.className}!`
+          );
+          setTimeout(() => setImportNotification(null), 4500);
+        }
       } catch (e) {
         console.warn('Could not submit assignment to server:', e);
       }

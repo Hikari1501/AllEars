@@ -133,7 +133,7 @@ export async function migratePostgresToTarget(
       const studentRows = srcStudentsExist
         ? (
             await sourcePool.query(
-              'SELECT id, name, email, password, teacher_id, teacher_name, class_name, created_at FROM students ORDER BY created_at ASC'
+              'SELECT id, name, email, password, created_at FROM students ORDER BY created_at ASC'
             )
           ).rows
         : [];
@@ -225,24 +225,18 @@ export async function migratePostgresToTarget(
             [s.email, s.id]
           );
           await client.query(
-            `INSERT INTO students (id, name, email, password, teacher_id, teacher_name, class_name, created_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8, CURRENT_TIMESTAMP))
+            `INSERT INTO students (id, name, email, password, created_at)
+             VALUES ($1, $2, $3, $4, COALESCE($5, CURRENT_TIMESTAMP))
              ON CONFLICT (id) DO UPDATE SET
                name = EXCLUDED.name,
                email = EXCLUDED.email,
                password = EXCLUDED.password,
-               teacher_id = EXCLUDED.teacher_id,
-               teacher_name = EXCLUDED.teacher_name,
-               class_name = EXCLUDED.class_name,
                created_at = EXCLUDED.created_at`,
             [
               s.id,
               s.name,
               s.email,
               s.password,
-              s.teacher_id,
-              s.teacher_name,
-              s.class_name,
               s.created_at,
             ]
           );

@@ -212,6 +212,10 @@ export const HomeworkPlayer: React.FC<HomeworkPlayerProps> = ({
                     assignmentContext.dueAt
                       ? ` · Due ${new Date(assignmentContext.dueAt).toLocaleDateString()}`
                       : ''
+                  }${
+                    assignmentContext.allowEditAnswers === false
+                      ? ' · Answers lock after answering'
+                      : ''
                   }`
                 : isAutoDictation
                 ? 'Auto-Dictation Practice · Device Only'
@@ -432,6 +436,7 @@ export const HomeworkPlayer: React.FC<HomeworkPlayerProps> = ({
             onContinueWatching={() => setActiveQuestionId(null)}
             isLiveMode={false}
             allowRewind={true}
+            allowEditAnswer={assignmentContext ? assignmentContext.allowEditAnswers !== false : true}
             preventSkipping={lesson.preventSkipping}
             maxWatchedTime={maxWatchedTime}
             backgroundInfoText={lesson.backgroundInfoText}

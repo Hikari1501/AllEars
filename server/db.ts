@@ -22,9 +22,6 @@ export interface StudentRecord {
   email: string;
   password: string;
   createdAt?: string;
-  teacherId?: string;
-  teacherName?: string;
-  className?: string;
 }
 
 // Fallback JSON data directories
@@ -147,9 +144,6 @@ export const SCHEMA_AND_MIGRATIONS_SQL = `
     name TEXT NOT NULL,
     email VARCHAR(255) UNIQUE NOT NULL,
     password TEXT NOT NULL,
-    teacher_id VARCHAR(128),
-    teacher_name TEXT,
-    class_name TEXT,
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
   );
 
@@ -222,11 +216,10 @@ export const SCHEMA_AND_MIGRATIONS_SQL = `
   );
   CREATE INDEX IF NOT EXISTS idx_live_sessions_teacher_active ON live_sessions(teacher_id, is_completed);
 
-  -- Self-healing schema migrations for Render & Supabase tables
-  ALTER TABLE students ADD COLUMN IF NOT EXISTS teacher_id VARCHAR(128);
-  ALTER TABLE students ADD COLUMN IF NOT EXISTS teacher_name TEXT;
-  ALTER TABLE students ADD COLUMN IF NOT EXISTS class_name TEXT;
-  UPDATE students SET teacher_id = 'teacher-chuck', teacher_name = 'Chuck', class_name = 'Chuck''s Class' WHERE teacher_id IS NULL;
+  -- Remove obsolete per-teacher class columns from students (now managed via Classroom enrollments)
+  ALTER TABLE students DROP COLUMN IF EXISTS teacher_id;
+  ALTER TABLE students DROP COLUMN IF EXISTS teacher_name;
+  ALTER TABLE students DROP COLUMN IF EXISTS class_name;
 
   ALTER TABLE teachers ADD COLUMN IF NOT EXISTS is_admin BOOLEAN DEFAULT FALSE;
   UPDATE teachers SET is_admin = TRUE WHERE LOWER(email) = 'chuckacr1501@gmail.com';
@@ -310,8 +303,12 @@ export const SCHEMA_AND_MIGRATIONS_SQL = `
     resource_title TEXT NOT NULL,
     max_score NUMERIC DEFAULT 0,
     due_at TEXT,
+    allow_edit_answers BOOLEAN DEFAULT TRUE,
+    allow_retry BOOLEAN DEFAULT TRUE,
     created_at BIGINT NOT NULL
   );
+  ALTER TABLE class_assignments ADD COLUMN IF NOT EXISTS allow_edit_answers BOOLEAN DEFAULT TRUE;
+  ALTER TABLE class_assignments ADD COLUMN IF NOT EXISTS allow_retry BOOLEAN DEFAULT TRUE;
   CREATE INDEX IF NOT EXISTS idx_class_assignments_class_id ON class_assignments(class_id);
 
   CREATE TABLE IF NOT EXISTS assignment_submissions (
@@ -567,14 +564,6 @@ export async function initDatabase(initialLessons: Lesson[]) {
 
   const savedStudents = readJsonSafe<Record<string, StudentRecord>>(STUDENTS_FILE, {});
   memoryStudents = { ...memoryStudents, ...savedStudents };
-  // Ensure default teacher on legacy student records
-  Object.values(memoryStudents).forEach((s) => {
-    if (!s.teacherId) {
-      s.teacherId = 'teacher-chuck';
-      s.teacherName = 'Chuck';
-      s.className = "Chuck's Class";
-    }
-  });
 
   const savedLessons = readJsonSafe<Lesson[]>(LESSONS_FILE, []);
   if (savedLessons && savedLessons.length > 0) {
@@ -1069,9 +1058,6 @@ export async function findStudent(identifier: string): Promise<StudentRecord | n
           email: r.email,
           password: r.password,
           createdAt: r.created_at,
-          teacherId: r.teacher_id || 'teacher-chuck',
-          teacherName: r.teacher_name || 'Chuck',
-          className: r.class_name || (r.teacher_name ? `${r.teacher_name}'s Class` : "Chuck's Class"),
         };
       }
       return null;
@@ -1098,9 +1084,6 @@ export async function getStudentById(id: string): Promise<StudentRecord | null> 
           email: r.email,
           password: r.password,
           createdAt: r.created_at,
-          teacherId: r.teacher_id || 'teacher-chuck',
-          teacherName: r.teacher_name || 'Chuck',
-          className: r.class_name || (r.teacher_name ? `${r.teacher_name}'s Class` : "Chuck's Class"),
         };
       }
       return null;
@@ -1113,29 +1096,23 @@ export async function getStudentById(id: string): Promise<StudentRecord | null> 
 }
 
 export async function addStudent(student: StudentRecord): Promise<StudentRecord> {
-  const teacherId = student.teacherId || 'teacher-chuck';
-  const teacherName = student.teacherName || 'Chuck';
-  const className = student.className || `${teacherName}'s Class`;
-
   const record: StudentRecord = {
-    ...student,
-    teacherId,
-    teacherName,
-    className,
+    id: student.id,
+    name: student.name,
+    email: student.email,
+    password: student.password,
+    createdAt: student.createdAt,
   };
 
   if (isPostgresActive && pool) {
     try {
       await pool.query(
-        `INSERT INTO students (id, name, email, password, teacher_id, teacher_name, class_name)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+        `INSERT INTO students (id, name, email, password)
+         VALUES ($1, $2, $3, $4)
          ON CONFLICT (email) DO UPDATE SET
            password = EXCLUDED.password,
-           name = EXCLUDED.name,
-           teacher_id = EXCLUDED.teacher_id,
-           teacher_name = EXCLUDED.teacher_name,
-           class_name = EXCLUDED.class_name`,
-        [record.id, record.name, record.email, record.password, record.teacherId, record.teacherName, record.className]
+           name = EXCLUDED.name`,
+        [record.id, record.name, record.email, record.password]
       );
       return record;
     } catch (e) {
@@ -1151,7 +1128,7 @@ export async function addStudent(student: StudentRecord): Promise<StudentRecord>
   return record;
 }
 
-export async function updateStudent(id: string, updates: { name?: string; email?: string; password?: string; teacherId?: string; teacherName?: string; className?: string }): Promise<StudentRecord | null> {
+export async function updateStudent(id: string, updates: { name?: string; email?: string; password?: string }): Promise<StudentRecord | null> {
   const existing = await getStudentById(id);
   if (!existing) return null;
 
@@ -1161,18 +1138,15 @@ export async function updateStudent(id: string, updates: { name?: string; email?
     email: updates.email ? updates.email.trim() : existing.email,
     password: updates.password ? updates.password.trim() : existing.password,
     createdAt: existing.createdAt,
-    teacherId: updates.teacherId !== undefined ? updates.teacherId : existing.teacherId,
-    teacherName: updates.teacherName !== undefined ? updates.teacherName : existing.teacherName,
-    className: updates.className !== undefined ? updates.className : existing.className,
   };
 
   if (isPostgresActive && pool) {
     try {
       await pool.query(
         `UPDATE students
-         SET name = $1, email = $2, password = $3, teacher_id = $4, teacher_name = $5, class_name = $6
-         WHERE id = $7`,
-        [updated.name, updated.email, updated.password, updated.teacherId, updated.teacherName, updated.className, id]
+         SET name = $1, email = $2, password = $3
+         WHERE id = $4`,
+        [updated.name, updated.email, updated.password, id]
       );
       return updated;
     } catch (e) {
@@ -1190,23 +1164,18 @@ export async function updateStudent(id: string, updates: { name?: string; email?
   return updated;
 }
 
-export async function getAllStudents(filterTeacherId?: string): Promise<StudentRecord[]> {
+export async function getAllStudents(): Promise<StudentRecord[]> {
   if (isPostgresActive && pool) {
     try {
-      const query = filterTeacherId
-        ? 'SELECT id, name, email, password, created_at, teacher_id, teacher_name, class_name FROM students WHERE teacher_id = $1 ORDER BY created_at DESC'
-        : 'SELECT id, name, email, password, created_at, teacher_id, teacher_name, class_name FROM students ORDER BY created_at DESC';
-      const params = filterTeacherId ? [filterTeacherId] : [];
-      const res = await pool.query(query, params);
+      const res = await pool.query(
+        'SELECT id, name, email, password, created_at FROM students ORDER BY created_at DESC'
+      );
       return res.rows.map((r) => ({
         id: r.id,
         name: r.name,
         email: r.email,
         password: r.password,
         createdAt: r.created_at,
-        teacherId: r.teacher_id || 'teacher-chuck',
-        teacherName: r.teacher_name || 'Chuck',
-        className: r.class_name || (r.teacher_name ? `${r.teacher_name}'s Class` : "Chuck's Class"),
       }));
     } catch (e) {
       console.error('[DB] Error fetching all students from PostgreSQL:', e);
@@ -1216,26 +1185,20 @@ export async function getAllStudents(filterTeacherId?: string): Promise<StudentR
   // Fallback memory / JSON
   const list = Object.values(memoryStudents);
   const seen = new Set<string>();
-  const unique = list.filter((s) => {
-    const key = s.id || s.email.toLowerCase();
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  }).map((s) => ({
-    id: s.id,
-    name: s.name,
-    email: s.email,
-    password: s.password,
-    createdAt: s.createdAt || new Date().toISOString(),
-    teacherId: s.teacherId || 'teacher-chuck',
-    teacherName: s.teacherName || 'Chuck',
-    className: s.className || (s.teacherName ? `${s.teacherName}'s Class` : "Chuck's Class"),
-  }));
-
-  if (filterTeacherId) {
-    return unique.filter((s) => s.teacherId === filterTeacherId);
-  }
-  return unique;
+  return list
+    .filter((s) => {
+      const key = s.id || s.email.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .map((s) => ({
+      id: s.id,
+      name: s.name,
+      email: s.email,
+      password: s.password,
+      createdAt: s.createdAt || new Date().toISOString(),
+    }));
 }
 
 export async function deleteStudent(studentId: string): Promise<boolean> {
@@ -1593,6 +1556,8 @@ export interface ClassroomStoreData {
     resourceTitle: string;
     maxScore: number;
     dueAt: string | null;
+    allowEditAnswers?: boolean;
+    allowRetry?: boolean;
     createdAt: number;
   }>;
   submissions: Array<{
@@ -1684,6 +1649,8 @@ const mapAssignmentRow = (r: any) => ({
   resourceTitle: r.resource_title,
   maxScore: Number(r.max_score || 0),
   dueAt: r.due_at || null,
+  allowEditAnswers: r.allow_edit_answers !== false,
+  allowRetry: r.allow_retry !== false,
   createdAt: Number(r.created_at),
 });
 
@@ -2081,13 +2048,17 @@ export async function createClassAssignment(input: {
   resourceTitle: string;
   maxScore: number;
   dueAt: string | null;
+  allowEditAnswers?: boolean;
+  allowRetry?: boolean;
 }) {
   const createdAt = Date.now();
+  const allowEditAnswers = input.allowEditAnswers !== false;
+  const allowRetry = input.allowRetry !== false;
   if (isPostgresActive && pool) {
     try {
       await pool.query(
-        `INSERT INTO class_assignments (id, class_id, teacher_id, title, instructions, module_type, resource_id, resource_title, max_score, due_at, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+        `INSERT INTO class_assignments (id, class_id, teacher_id, title, instructions, module_type, resource_id, resource_title, max_score, due_at, allow_edit_answers, allow_retry, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
         [
           input.id,
           input.classId,
@@ -2099,16 +2070,18 @@ export async function createClassAssignment(input: {
           input.resourceTitle,
           input.maxScore,
           input.dueAt,
+          allowEditAnswers,
+          allowRetry,
           createdAt,
         ]
       );
-      return { ...input, createdAt };
+      return { ...input, allowEditAnswers, allowRetry, createdAt };
     } catch (e) {
       console.error('[DB] Error creating assignment:', e);
       throw e;
     }
   }
-  const rec = { ...input, createdAt };
+  const rec = { ...input, allowEditAnswers, allowRetry, createdAt };
   memoryClassroom.assignments.unshift(rec);
   persistClassroomJson();
   return rec;

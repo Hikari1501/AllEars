@@ -311,6 +311,8 @@ export interface ClassAssignment {
   resourceTitle: string;
   maxScore: number;
   dueAt: string | null;
+  allowEditAnswers?: boolean;
+  allowRetry?: boolean;
   createdAt: number;
 }
 
@@ -337,5 +339,7 @@ export interface ActiveAssignmentContext {
   title: string;
   dueAt: string | null;
   maxScore: number;
+  allowEditAnswers?: boolean;
+  allowRetry?: boolean;
 }
 

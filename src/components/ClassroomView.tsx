@@ -54,10 +54,45 @@ interface DirectoryStudent {
   id: string;
   name: string;
   email: string;
-  teacherId?: string;
 }
 
 type ClassTab = 'announcements' | 'assignments' | 'roster';
+
+const CLASS_ACCENTS = [
+  {
+    well: 'bg-amber-100 text-amber-800',
+    hoverBorder: 'hover:border-amber-400',
+    titleHover: 'group-hover:text-amber-800',
+  },
+  {
+    well: 'bg-teal-100 text-teal-800',
+    hoverBorder: 'hover:border-teal-400',
+    titleHover: 'group-hover:text-teal-800',
+  },
+  {
+    well: 'bg-indigo-100 text-indigo-800',
+    hoverBorder: 'hover:border-indigo-400',
+    titleHover: 'group-hover:text-indigo-800',
+  },
+  {
+    well: 'bg-rose-100 text-rose-800',
+    hoverBorder: 'hover:border-rose-400',
+    titleHover: 'group-hover:text-rose-800',
+  },
+  {
+    well: 'bg-sky-100 text-sky-800',
+    hoverBorder: 'hover:border-sky-400',
+    titleHover: 'group-hover:text-sky-800',
+  },
+];
+
+function getClassAccent(seed: string) {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  }
+  return CLASS_ACCENTS[hash % CLASS_ACCENTS.length];
+}
 
 function buildAuthHeaders(currentUser: UserAccount): Record<string, string> {
   const isAdmin = Boolean(
@@ -187,6 +222,8 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
   const [asgInstructions, setAsgInstructions] = useState('');
   const [asgDueAt, setAsgDueAt] = useState('');
   const [asgMaxScore, setAsgMaxScore] = useState('');
+  const [asgAllowEditAnswers, setAsgAllowEditAnswers] = useState(true);
+  const [asgAllowRetry, setAsgAllowRetry] = useState(true);
   const [isCreatingAsg, setIsCreatingAsg] = useState(false);
   const [asgError, setAsgError] = useState<string | null>(null);
 
@@ -527,6 +564,8 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
             resourceTitle: chosen?.title || asgTitle.trim(),
             maxScore: Number(asgMaxScore) || 0,
             dueAt: asgDueAt || null,
+            allowEditAnswers: asgAllowEditAnswers,
+            allowRetry: asgAllowRetry,
           }),
         }
       );
@@ -543,6 +582,8 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
       }
       setAsgInstructions('');
       setAsgDueAt('');
+      setAsgAllowEditAnswers(true);
+      setAsgAllowRetry(true);
       setIsAssignmentFormOpen(false);
     } catch {
       setAsgError('Network error while creating assignment.');
@@ -710,39 +751,46 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
       ? lessons.find((l) => l.id === reportAssignment.resourceId)
       : null;
 
+    const detailAccent = getClassAccent(activeClass.id || activeClass.name);
+
     return (
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
         {/* Top Class Header */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
+        <div className="bg-gradient-to-br from-amber-50/75 via-white to-teal-50/45 border border-slate-200/90 rounded-3xl p-6 sm:p-7 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-            <div className="space-y-2 min-w-0">
-              <button
-                type="button"
-                onClick={() => onNavigate({ kind: 'classroom' })}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 transition-colors cursor-pointer"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>All Classes</span>
-              </button>
-              <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-slate-900 tracking-tight">
-                {activeClass.name}
-              </h1>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-600">
-                {activeClass.level && (
-                  <>
-                    <span className="font-semibold text-slate-800">{activeClass.level}</span>
-                    <span>·</span>
-                  </>
-                )}
-                <span>{activeClass.teacherName}</span>
-                <span>·</span>
-                <span className="tabular-nums">{enrollments.length} students</span>
-                <span>·</span>
-                <span className="tabular-nums">{assignments.length} assignments</span>
+            <div className="flex items-start gap-4 min-w-0">
+              <div className={`hidden sm:flex w-12 h-12 rounded-2xl items-center justify-center shrink-0 mt-1 ${detailAccent.well}`}>
+                <GraduationCap className="w-6 h-6" />
               </div>
-              {activeClass.description && (
-                <p className="text-sm text-slate-600 max-w-2xl">{activeClass.description}</p>
-              )}
+              <div className="space-y-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => onNavigate({ kind: 'classroom' })}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 transition-colors cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>All Classes</span>
+                </button>
+                <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-slate-900 tracking-tight">
+                  {activeClass.name}
+                </h1>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-600">
+                  {activeClass.level && (
+                    <>
+                      <span className="font-semibold text-slate-800">{activeClass.level}</span>
+                      <span>·</span>
+                    </>
+                  )}
+                  <span>{activeClass.teacherName}</span>
+                  <span>·</span>
+                  <span className="tabular-nums">{enrollments.length} students</span>
+                  <span>·</span>
+                  <span className="tabular-nums">{assignments.length} assignments</span>
+                </div>
+                {activeClass.description && (
+                  <p className="text-sm text-slate-600 max-w-2xl">{activeClass.description}</p>
+                )}
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -863,21 +911,26 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
             ) : (
               <div className="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100">
                 {announcements.map((ann) => (
-                  <article key={ann.id} className="p-5 sm:p-6 space-y-2">
+                  <article key={ann.id} className="p-5 sm:p-6 space-y-2.5">
                     <div className="flex items-start justify-between gap-4">
-                      <div>
-                        <h3 className="font-display font-bold text-base text-slate-900">
-                          {ann.title}
-                        </h3>
-                        <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                          {ann.authorName} · {formatTimestamp(ann.createdAt)}
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-800 font-display font-bold text-sm flex items-center justify-center shrink-0">
+                          {(ann.authorName || 'T').charAt(0).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <h3 className="font-display font-bold text-base text-slate-900">
+                            {ann.title}
+                          </h3>
+                          <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                            {ann.authorName} · {formatTimestamp(ann.createdAt)}
+                          </div>
                         </div>
                       </div>
                       {isTeacherOwner && (
                         <button
                           type="button"
                           onClick={() => handleDeleteAnnouncement(ann.id)}
-                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer shrink-0"
                           title="Delete announcement"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -885,7 +938,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                       )}
                     </div>
                     {ann.body && (
-                      <p className="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed">
+                      <p className="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed sm:pl-12">
                         {ann.body}
                       </p>
                     )}
@@ -1218,6 +1271,42 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                           />
                         </div>
 
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                          <label className="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-amber-50/40 hover:border-amber-300 transition-colors cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={asgAllowEditAnswers}
+                              onChange={(e) => setAsgAllowEditAnswers(e.target.checked)}
+                              className="mt-0.5 rounded border-slate-300 text-amber-500 focus:ring-amber-400"
+                            />
+                            <div className="space-y-0.5">
+                              <div className="text-xs font-bold text-slate-900">
+                                Allow students to edit answers
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                When off, answers lock right after submitting each question.
+                              </div>
+                            </div>
+                          </label>
+
+                          <label className="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-amber-50/40 hover:border-amber-300 transition-colors cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={asgAllowRetry}
+                              onChange={(e) => setAsgAllowRetry(e.target.checked)}
+                              className="mt-0.5 rounded border-slate-300 text-amber-500 focus:ring-amber-400"
+                            />
+                            <div className="space-y-0.5">
+                              <div className="text-xs font-bold text-slate-900">
+                                Allow students to retry
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                When off, students get one submission attempt.
+                              </div>
+                            </div>
+                          </label>
+                        </div>
+
                         {asgError && (
                           <div className="text-xs font-medium text-rose-600">{asgError}</div>
                         )}
@@ -1226,7 +1315,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                           <button
                             type="submit"
                             disabled={isCreatingAsg}
-                            className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-amber-950 text-xs font-bold transition-colors cursor-pointer"
+                            className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-xs font-bold transition-colors cursor-pointer"
                           >
                             {isCreatingAsg ? 'Creating...' : 'Assign to Class'}
                           </button>
@@ -1262,33 +1351,51 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                       return (
                         <div
                           key={asg.id}
-                          className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                          className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-amber-50/15 transition-colors"
                         >
                           <div className="space-y-1.5 min-w-0">
-                            <div className="flex items-center gap-2">
-                              <Headphones className="w-4 h-4 text-amber-600 shrink-0" />
-                              <h3 className="font-display font-bold text-base text-slate-900 truncate">
-                                {asg.title}
-                              </h3>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 tabular-nums">
-                              <span className="capitalize">{asg.moduleType}</span>
-                              <span>·</span>
-                              <span>{asg.resourceTitle}</span>
-                              <span>·</span>
-                              <span>{asg.maxScore} pts</span>
-                              {asg.dueAt && (
-                                <>
+                            <div className="flex items-center gap-3">
+                              <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                                <Headphones className="w-4 h-4" />
+                              </div>
+                              <div className="min-w-0">
+                                <h3 className="font-display font-bold text-base text-slate-900 truncate">
+                                  {asg.title}
+                                </h3>
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 tabular-nums mt-0.5">
+                                  <span className="capitalize">{asg.moduleType}</span>
                                   <span>·</span>
-                                  <span className="inline-flex items-center gap-1">
-                                    <Calendar className="w-3 h-3" />
-                                    Due {formatDateTime(asg.dueAt)}
+                                  <span>{asg.resourceTitle}</span>
+                                  <span>·</span>
+                                  <span>{asg.maxScore} pts</span>
+                                  {asg.dueAt && (
+                                    <>
+                                      <span>·</span>
+                                      <span className="inline-flex items-center gap-1">
+                                        <Calendar className="w-3 h-3" />
+                                        Due {formatDateTime(asg.dueAt)}
+                                      </span>
+                                    </>
+                                  )}
+                                  <span>·</span>
+                                  <span>
+                                    {asg.allowEditAnswers === false
+                                      ? 'Locked answers'
+                                      : 'Editable answers'}
                                   </span>
-                                </>
-                              )}
+                                  <span>·</span>
+                                  <span>
+                                    {asg.allowRetry === false
+                                      ? '1 attempt'
+                                      : 'Retries allowed'}
+                                  </span>
+                                </div>
+                              </div>
                             </div>
                             {asg.instructions && (
-                              <p className="text-sm text-slate-600 max-w-2xl">{asg.instructions}</p>
+                              <p className="text-sm text-slate-600 max-w-2xl sm:pl-12">
+                                {asg.instructions}
+                              </p>
                             )}
                           </div>
 
@@ -1345,19 +1452,25 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                                       <MessageSquare className="w-3.5 h-3.5" />
                                       <span>View Feedback</span>
                                     </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => onStartAssignment(asg, activeClass.name)}
-                                      className="px-3 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
-                                    >
-                                      Retry
-                                    </button>
+                                    {asg.allowRetry !== false ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => onStartAssignment(asg, activeClass.name)}
+                                        className="px-3 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
+                                      >
+                                        Retry
+                                      </button>
+                                    ) : (
+                                      <span className="text-xs font-medium text-slate-400">
+                                        Completed
+                                      </span>
+                                    )}
                                   </div>
                                 ) : (
                                   <button
                                     type="button"
                                     onClick={() => onStartAssignment(asg, activeClass.name)}
-                                    className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-amber-950 text-xs font-bold transition-colors cursor-pointer"
+                                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition-colors cursor-pointer"
                                   >
                                     Start Assignment
                                   </button>
@@ -1634,17 +1747,28 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
   // =====================================
   return (
     <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6">
-      <div className="space-y-5 border-b border-slate-200 pb-4">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div>
-            <h1 className="font-display font-extrabold text-3xl text-slate-900 tracking-tight">
-              Classroom
-            </h1>
-            <p className="text-sm text-slate-600 mt-1">
-              {isTeacher
-                ? 'Create classes, manage student accounts across the platform, post announcements, and mark assignments.'
-                : 'View your classes, announcements, and assigned activities.'}
-            </p>
+      <div className="bg-gradient-to-br from-amber-50/80 via-white to-teal-50/50 border border-slate-200/90 rounded-3xl p-6 sm:p-7 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-4">
+            <div className="hidden sm:flex w-12 h-12 rounded-2xl bg-teal-100 text-teal-800 items-center justify-center shrink-0">
+              <GraduationCap className="w-6 h-6" />
+            </div>
+            <div>
+              <h1 className="font-display font-extrabold text-3xl text-slate-900 tracking-tight">
+                Classroom
+              </h1>
+              <p className="text-sm text-slate-600 mt-1">
+                {isTeacher
+                  ? 'Create classes, manage student accounts across the platform, post announcements, and mark assignments.'
+                  : 'View your classes, announcements, and assigned activities.'}
+              </p>
+              <div className="text-xs font-medium text-slate-500 mt-2 tabular-nums">
+                {classes.length} {classes.length === 1 ? 'class' : 'classes'} ·{' '}
+                {classes.reduce((sum, c) => sum + (c.assignmentCount ?? 0), 0)} assignments
+                {isTeacher &&
+                  ` · ${classes.reduce((sum, c) => sum + (c.studentCount ?? 0), 0)} enrollments`}
+              </div>
+            </div>
           </div>
 
           {isTeacher && overviewTab === 'classes' && (
@@ -1654,7 +1778,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                 setCreateClassError(null);
                 setIsCreateClassOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition-all hover:-translate-y-0.5 shadow-xs cursor-pointer shrink-0 self-start sm:self-center"
             >
               <Plus className="w-4 h-4" />
               <span>Create Class</span>
@@ -1663,11 +1787,11 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
         </div>
 
         {isTeacher && (
-          <div className="flex items-center gap-6 text-sm -mb-4">
+          <div className="flex items-center gap-6 text-sm border-t border-slate-200/70 pt-4 -mb-1">
             <button
               type="button"
               onClick={() => handleSelectOverviewTab('classes')}
-              className={`pb-3 border-b-2 transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 ${
+              className={`pb-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 ${
                 overviewTab === 'classes'
                   ? 'border-amber-600 text-amber-800 font-bold'
                   : 'border-transparent text-slate-600 hover:text-slate-900 font-medium'
@@ -1680,7 +1804,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
             <button
               type="button"
               onClick={() => handleSelectOverviewTab('students')}
-              className={`pb-3 border-b-2 transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 ${
+              className={`pb-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 ${
                 overviewTab === 'students'
                   ? 'border-amber-600 text-amber-800 font-bold'
                   : 'border-transparent text-slate-600 hover:text-slate-900 font-medium'
@@ -1709,12 +1833,17 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
       {!isTeacher && (
         <form
           onSubmit={handleJoinWithCode}
-          className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          className="bg-gradient-to-r from-amber-50/75 via-white to-sky-50/50 border border-slate-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
         >
-          <div className="space-y-0.5">
-            <div className="text-sm font-bold text-slate-900">Join a Class</div>
-            <div className="text-xs text-slate-500">
-              Enter the 6-character code shared by your teacher.
+          <div className="flex items-center gap-3.5">
+            <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+              <KeyRound className="w-5 h-5" />
+            </div>
+            <div className="space-y-0.5">
+              <div className="text-sm font-bold text-slate-900">Join a Class</div>
+              <div className="text-xs text-slate-500">
+                Enter the 6-character code shared by your teacher.
+              </div>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -1724,12 +1853,12 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
               onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
               placeholder="ABC123"
               maxLength={8}
-              className="w-36 px-3.5 py-2 rounded-xl border border-slate-200 font-mono font-bold text-sm uppercase tracking-wider text-center focus:outline-none focus:ring-2 focus:ring-amber-400"
+              className="w-36 px-3.5 py-2 rounded-xl bg-white border border-slate-200 font-mono font-bold text-sm uppercase tracking-wider text-center focus:outline-none focus:ring-2 focus:ring-amber-400"
             />
             <button
               type="submit"
               disabled={isJoiningClass || !joinCodeInput.trim()}
-              className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-amber-950 text-xs font-bold transition-colors cursor-pointer"
+              className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-xs font-bold transition-colors cursor-pointer"
             >
               {isJoiningClass ? 'Joining...' : 'Join Class'}
             </button>
@@ -1788,84 +1917,93 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {classes.map((cls) => (
-            <div
-              key={cls.id}
-              className="bg-white border border-slate-200 hover:border-amber-400 rounded-2xl p-5 flex flex-col justify-between gap-5 transition-colors"
-            >
-              <div className="space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onNavigate({ kind: 'classroom-detail', classId: cls.id })
-                    }
-                    className="text-left font-display font-bold text-lg text-slate-900 hover:text-amber-800 transition-colors cursor-pointer"
-                  >
-                    {cls.name}
-                  </button>
-                  {isTeacher && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDeletingClassId(deletingClassId === cls.id ? null : cls.id)
-                      }
-                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer shrink-0"
-                      title="Delete class"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+          {classes.map((cls) => {
+            const accent = getClassAccent(cls.id || cls.name);
+            return (
+              <div
+                key={cls.id}
+                className={`group bg-white border border-slate-200 ${accent.hoverBorder} rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-5 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md`}
+              >
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 font-display font-bold text-sm ${accent.well}`}>
+                        {cls.name.charAt(0).toUpperCase()}
+                      </div>
+                      <div className="min-w-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onNavigate({ kind: 'classroom-detail', classId: cls.id })
+                          }
+                          className={`text-left font-display font-bold text-lg text-slate-900 ${accent.titleHover} transition-colors cursor-pointer leading-snug`}
+                        >
+                          {cls.name}
+                        </button>
+                        <div className="text-xs text-slate-500 tabular-nums mt-0.5">
+                          {cls.level ? `${cls.level} · ` : ''}
+                          {cls.studentCount ?? 0} students · {cls.assignmentCount ?? 0} assignments
+                        </div>
+                      </div>
+                    </div>
+                    {isTeacher && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeletingClassId(deletingClassId === cls.id ? null : cls.id)
+                        }
+                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer shrink-0"
+                        title="Delete class"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+
+                  {cls.description && (
+                    <p className="text-sm text-slate-600 line-clamp-2">{cls.description}</p>
                   )}
                 </div>
 
-                <div className="text-xs text-slate-500 tabular-nums">
-                  {cls.level ? `${cls.level} · ` : ''}
-                  {cls.studentCount ?? 0} students · {cls.assignmentCount ?? 0} assignments
-                </div>
-
-                {cls.description && (
-                  <p className="text-sm text-slate-600 line-clamp-2">{cls.description}</p>
-                )}
-              </div>
-
-              {deletingClassId === cls.id ? (
-                <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
-                  <span className="text-xs font-semibold text-rose-700">Delete class?</span>
-                  <div className="flex items-center gap-1.5">
+                {deletingClassId === cls.id ? (
+                  <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
+                    <span className="text-xs font-semibold text-rose-700">Delete class?</span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setDeletingClassId(null)}
+                        className="px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteClass(cls.id)}
+                        className="px-2.5 py-1 rounded-lg text-xs font-bold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between gap-3 pt-3 border-t border-slate-100">
+                    <span className="font-mono text-xs font-bold text-slate-500 tracking-wider tabular-nums">
+                      Code {cls.joinCode}
+                    </span>
                     <button
                       type="button"
-                      onClick={() => setDeletingClassId(null)}
-                      className="px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                      onClick={() =>
+                        onNavigate({ kind: 'classroom-detail', classId: cls.id })
+                      }
+                      className="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors cursor-pointer"
                     >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteClass(cls.id)}
-                      className="px-2.5 py-1 rounded-lg text-xs font-bold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
-                    >
-                      Delete
+                      Open Class
                     </button>
                   </div>
-                </div>
-              ) : (
-                <div className="flex items-center justify-between gap-3 pt-3 border-t border-slate-100">
-                  <span className="font-mono text-xs font-bold text-slate-600 tracking-wider tabular-nums">
-                    {cls.joinCode}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onNavigate({ kind: 'classroom-detail', classId: cls.id })
-                    }
-                    className="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors cursor-pointer"
-                  >
-                    Open Class
-                  </button>
-                </div>
-              )}
-            </div>
-          ))}
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
 
