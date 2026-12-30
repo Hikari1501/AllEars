@@ -20,7 +20,7 @@ const githubPages404Plugin = (isDocsBuild: boolean, hasRepoBase: boolean) => ({
     }
 
     // For local/branch builds using relative './' assets, redirect back to app root with ?__route=
-    // so JS/CSS bundles resolve cleanly before restoring the /live or /live/PIN path.
+    // so JS/CSS bundles resolve cleanly before restoring any LMS route path.
     const redirectHtml = `<!doctype html>
 <html lang="en">
   <head>
@@ -30,12 +30,12 @@ const githubPages404Plugin = (isDocsBuild: boolean, hasRepoBase: boolean) => ({
       (function () {
         var loc = window.location;
         var path = loc.pathname || '/';
-        var marker = path.indexOf('/live');
+        var match = path.match(/^(\\/.*?)?\\/(live|listening|classroom|vocabulary|grammar|reading|speaking|writing)(\\/|$)/i);
         var base = '/';
         var route = path;
-        if (marker !== -1) {
-          base = path.slice(0, marker + 1) || '/';
-          route = path.slice(marker);
+        if (match) {
+          base = (match[1] || '') + '/';
+          route = path.slice((match[1] || '').length) || '/';
         } else {
           var parts = path.split('/').filter(Boolean);
           if (parts.length > 0 && /\\.github\\.io$/i.test(loc.hostname)) {

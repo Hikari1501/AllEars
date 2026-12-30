@@ -5,9 +5,15 @@ import {
   LessonSubmission,
   CEFRLevel,
   LiveSessionState,
+  ActiveAssignmentContext,
+  ClassAssignment,
 } from './types';
 import { INITIAL_LESSONS, INITIAL_SUBMISSIONS } from './data/mockLessons';
 import { Navbar } from './components/Navbar';
+import { LmsHeader } from './components/LmsHeader';
+import { LmsHome } from './components/LmsHome';
+import { ComingSoonPage } from './components/ComingSoonPage';
+import { ClassroomView } from './components/ClassroomView';
 import { LiveHeader } from './components/LiveHeader';
 import { HomeworkPlayer } from './components/HomeworkPlayer';
 import { LiveClassroomTeacher } from './components/LiveClassroomTeacher';
@@ -232,6 +238,9 @@ export default function App() {
 
   // Active Modes
   const [activeHomeworkLesson, setActiveHomeworkLesson] = useState<Lesson | null>(null);
+  const [activeAssignmentContext, setActiveAssignmentContext] =
+    useState<ActiveAssignmentContext | null>(null);
+  const [classroomRefreshToken, setClassroomRefreshToken] = useState(0);
   const [activeLiveTeacher, setActiveLiveTeacher] = useState<{ lesson: Lesson; pin: string } | null>(null);
   const [teacherActiveLiveSession, setTeacherActiveLiveSession] = useState<LiveSessionState | null>(null);
   const [isEndingActiveLive, setIsEndingActiveLive] = useState(false);
@@ -771,7 +780,7 @@ export default function App() {
     writeTeacherLiveResume(null);
     setReportsLessonId(lessonId);
     setCurrentTab('reports');
-    navigateToRoute({ kind: 'home' }, { replace: true });
+    navigateToRoute({ kind: 'listening' }, { replace: true });
   };
 
   // Student joins live classroom
@@ -852,7 +861,33 @@ export default function App() {
     setActiveHomeworkLesson(dictationLesson);
   };
 
-  // Student finishes homework (or device-local Auto-Dictation)
+  // Launch a Classroom Listening assignment directly in HomeworkPlayer
+  const handleStartClassAssignment = (
+    assignment: ClassAssignment,
+    className: string
+  ) => {
+    const targetLesson = lessons.find((l) => l.id === assignment.resourceId);
+    if (!targetLesson) {
+      setImportNotification(
+        `Could not find the assigned lesson "${assignment.resourceTitle}".`
+      );
+      setTimeout(() => setImportNotification(null), 4000);
+      return;
+    }
+    setActiveAssignmentContext({
+      assignmentId: assignment.id,
+      classId: assignment.classId,
+      className,
+      title: assignment.title,
+      dueAt: assignment.dueAt,
+      maxScore: assignment.maxScore,
+    });
+    setActiveHomeworkLesson(targetLesson);
+    setCurrentTab('lessons');
+    navigateToRoute({ kind: 'listening' });
+  };
+
+  // Student finishes homework (or device-local Auto-Dictation or Classroom Assignment)
   const handleFinishHomework = async (submission: LessonSubmission) => {
     if (autoDictationState || submission.lessonId.startsWith('autodict-')) {
       if (activeHomeworkLesson && autoDictationState) {
@@ -874,6 +909,42 @@ export default function App() {
       setAutoDictationModalLesson(sourceLesson);
       setAutoDictationModalTab('reports');
       setIsAutoDictationModalOpen(true);
+      return;
+    }
+
+    // If launched from a Classroom Assignment, submit directly to teacher's Classroom report
+    if (activeAssignmentContext) {
+      const ctx = activeAssignmentContext;
+      setSubmissions((prev) => [submission, ...prev]);
+      try {
+        await fetch(
+          `/api/assignments/${encodeURIComponent(ctx.assignmentId)}/submit`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-user-role': currentUser.role,
+              'x-user-id': currentUser.id,
+              'x-student-id': currentUser.id,
+            },
+            body: JSON.stringify({
+              studentId: currentUser.id,
+              answers: submission.answers,
+              autoScore: submission.totalScore,
+              maxScore: submission.maxScore,
+            }),
+          }
+        );
+        setImportNotification(
+          `Submitted "${ctx.title}" (${submission.totalScore}/${submission.maxScore} pts) to ${ctx.className}!`
+        );
+        setTimeout(() => setImportNotification(null), 4500);
+      } catch (e) {
+        console.warn('Could not submit assignment to server:', e);
+      }
+      setActiveAssignmentContext(null);
+      setActiveHomeworkLesson(null);
+      navigateToRoute({ kind: 'classroom-detail', classId: ctx.classId });
       return;
     }
 
@@ -1227,7 +1298,7 @@ export default function App() {
             setReportsLessonId(endedLessonId);
             setActiveLiveTeacher(null);
             setCurrentTab('reports');
-            navigateToRoute({ kind: 'home' }, { replace: true });
+            navigateToRoute({ kind: 'listening' }, { replace: true });
           }}
         />
       );
@@ -1247,7 +1318,7 @@ export default function App() {
             setReportsLessonId(lessonId);
             setActiveLiveStudent(null);
             setCurrentTab('reports');
-            navigateToRoute({ kind: 'home' }, { replace: true });
+            navigateToRoute({ kind: 'listening' }, { replace: true });
           }}
         />
       );
@@ -1298,7 +1369,7 @@ export default function App() {
               type="button"
               onClick={() => {
                 setCurrentTab('lessons');
-                navigateToRoute({ kind: 'home' });
+                navigateToRoute({ kind: 'listening' });
               }}
               className="flex-1 py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs cursor-pointer transition-colors"
             >
@@ -1410,7 +1481,7 @@ export default function App() {
             setActiveLiveTeacher(null);
             setActiveLiveStudent(null);
             setCurrentTab('lessons');
-            navigateToRoute({ kind: 'home' });
+            navigateToRoute({ kind: 'listening' });
           }}
           onGoToLiveHub={() => {
             const saved = readTeacherLiveResume();
@@ -1425,15 +1496,28 @@ export default function App() {
           onOpenTeacherLogin={() => setIsTeacherLoginOpen(true)}
           onSignOut={handleSignOut}
         />
-      ) : (
+      ) : appRoute.kind === 'listening' ? (
         <Navbar
           currentTab={currentTab}
+          onGoHome={() => {
+            setActiveHomeworkLesson(null);
+            setActiveAssignmentContext(null);
+            setEditingLesson(null);
+            navigateToRoute({ kind: 'home' });
+          }}
+          onGoToClassroom={() => {
+            setActiveHomeworkLesson(null);
+            setActiveAssignmentContext(null);
+            setEditingLesson(null);
+            navigateToRoute({ kind: 'classroom' });
+          }}
           onSelectTab={(tab) => {
             const saved = readTeacherLiveResume();
             if (saved && saved.teacherId === currentUser.id && saved.inSessionView) {
               writeTeacherLiveResume({ ...saved, inSessionView: false });
             }
             setActiveHomeworkLesson(null);
+            setActiveAssignmentContext(null);
             setActiveLiveTeacher(null);
             setActiveLiveStudent(null);
             setEditingLesson(null);
@@ -1442,7 +1526,7 @@ export default function App() {
               navigateToRoute({ kind: 'live-hub' });
             } else {
               setCurrentTab(tab);
-              navigateToRoute({ kind: 'home' });
+              navigateToRoute({ kind: 'listening' });
             }
           }}
           currentUser={currentUser}
@@ -1455,16 +1539,93 @@ export default function App() {
           onOpenImportModal={() => setIsImportModalOpen(true)}
           hasActiveTeacherLiveSession={Boolean(isTeacher && teacherActiveLiveSession)}
         />
+      ) : (
+        <LmsHeader
+          activeSection={
+            appRoute.kind === 'classroom' || appRoute.kind === 'classroom-detail'
+              ? 'classroom'
+              : appRoute.kind === 'coming-soon'
+              ? 'coming-soon'
+              : 'home'
+          }
+          currentUser={currentUser}
+          onNavigate={(route) => {
+            setActiveHomeworkLesson(null);
+            setActiveAssignmentContext(null);
+            setEditingLesson(null);
+            if (route.kind === 'listening') {
+              setCurrentTab('lessons');
+            }
+            navigateToRoute(route);
+          }}
+          onOpenStudentAuth={() => setIsStudentAccountOpen(true)}
+          onOpenTeacherLogin={() => setIsTeacherLoginOpen(true)}
+          onSignOut={handleSignOut}
+          hasActiveTeacherLiveSession={Boolean(isTeacher && teacherActiveLiveSession)}
+        />
+      )}
+
+      {/* Global Toast Notification (assignment submissions, saves, imports) */}
+      {importNotification && (
+        <div className="fixed bottom-5 right-5 z-50 max-w-sm bg-slate-900 text-white px-4 py-3 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-2 border border-slate-700">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>{importNotification}</span>
+        </div>
       )}
 
       {/* Main Content Area */}
       <main className="flex-1 pb-16">
+        {/* LMS Homepage (/) */}
+        {appRoute.kind === 'home' && (
+          <LmsHome
+            heroImage={heroImage}
+            currentUser={currentUser}
+            onNavigate={(route) => {
+              if (route.kind === 'listening') setCurrentTab('lessons');
+              navigateToRoute(route);
+            }}
+            onOpenStudentAuth={() => setIsStudentAccountOpen(true)}
+            onOpenTeacherLogin={() => setIsTeacherLoginOpen(true)}
+          />
+        )}
+
+        {/* Coming Soon Skill Sub-Pages */}
+        {appRoute.kind === 'coming-soon' && (
+          <ComingSoonPage
+            moduleId={appRoute.moduleId}
+            onNavigate={(route) => {
+              if (route.kind === 'listening') setCurrentTab('lessons');
+              navigateToRoute(route);
+            }}
+          />
+        )}
+
+        {/* Classroom Hub & Detail (/classroom & /classroom/:classId) */}
+        {(appRoute.kind === 'classroom' || appRoute.kind === 'classroom-detail') && (
+          <ClassroomView
+            currentUser={currentUser}
+            selectedClassId={
+              appRoute.kind === 'classroom-detail' ? appRoute.classId : null
+            }
+            lessons={lessons}
+            refreshToken={classroomRefreshToken}
+            onNavigate={(route) => {
+              if (route.kind === 'listening') setCurrentTab('lessons');
+              navigateToRoute(route);
+            }}
+            onOpenStudentAuth={() => setIsStudentAccountOpen(true)}
+            onOpenTeacherLogin={() => setIsTeacherLoginOpen(true)}
+            onOpenStudentManagement={() => setIsStudentManagementOpen(true)}
+            onStartAssignment={handleStartClassAssignment}
+          />
+        )}
+
         {/* Dedicated Live Mode Sub-Pages (/live and /live/:pin) */}
         {appRoute.kind === 'live-hub' && renderLiveHub()}
         {appRoute.kind === 'live-room' && renderLiveRoom(appRoute.pin)}
 
-        {/* Main Workspace Routes (/) */}
-        {!isLiveRoute && (
+        {/* Listening Workspace (/listening) */}
+        {appRoute.kind === 'listening' && (
           <>
         {/* 1. Live Classroom (Teacher Mode fallback) */}
         {activeLiveTeacher && (
@@ -1500,7 +1661,7 @@ export default function App() {
           />
         )}
 
-        {/* 3. Self-Paced Homework Player (or Auto-Dictation) */}
+        {/* 3. Self-Paced Homework Player (or Auto-Dictation or Class Assignment) */}
         {activeHomeworkLesson && (
           <HomeworkPlayer
             lesson={activeHomeworkLesson}
@@ -1508,10 +1669,19 @@ export default function App() {
             studentName={currentUser.name}
             userId={currentUser.id}
             isAutoDictation={Boolean(autoDictationState)}
+            assignmentContext={activeAssignmentContext}
             onFinish={handleFinishHomework}
             onBack={() => {
+              const returnClassId = activeAssignmentContext?.classId;
               setActiveHomeworkLesson(null);
               setAutoDictationState(null);
+              setActiveAssignmentContext(null);
+              if (returnClassId) {
+                navigateToRoute({
+                  kind: 'classroom-detail',
+                  classId: returnClassId,
+                });
+              }
             }}
           />
         )}
@@ -1574,24 +1744,9 @@ export default function App() {
           renderLiveHub()
         )}
 
-        {/* 7. Lessons Catalog View (Default Homepage) */}
+        {/* 7. Lessons Catalog View (/listening) */}
         {currentTab === 'lessons' && !activeHomeworkLesson && !activeLiveTeacher && !activeLiveStudent && !editingLesson && (
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-8">
-            {/* Import Notification Banner */}
-            {importNotification && (
-              <div className="p-4 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-2xl text-xs font-semibold flex items-center justify-between shadow-xs animate-in fade-in">
-                <div className="flex items-center gap-2.5">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-                  <span>{importNotification}</span>
-                </div>
-                <button
-                  onClick={() => setImportNotification(null)}
-                  className="text-emerald-700 hover:text-emerald-900 font-bold cursor-pointer"
-                >
-                  Dismiss
-                </button>
-              </div>
-            )}
 
             {/* Hero Banner Section */}
             <div className="relative rounded-3xl overflow-hidden bg-slate-950 text-white border border-slate-800 shadow-xl">
@@ -2128,7 +2283,10 @@ export default function App() {
       {isStudentManagementOpen && (
         <StudentManagementModal
           currentUser={currentUser}
-          onClose={() => setIsStudentManagementOpen(false)}
+          onClose={() => {
+            setIsStudentManagementOpen(false);
+            setClassroomRefreshToken((n) => n + 1);
+          }}
         />
       )}
 

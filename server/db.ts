@@ -39,6 +39,7 @@ const TEACHERS_FILE = path.join(DATA_DIR, 'db-teachers.json');
 const STUDENTS_FILE = path.join(DATA_DIR, 'db-students.json');
 const STUDENT_LESSONS_FILE = path.join(DATA_DIR, 'db-student-lessons.json');
 const STUDENT_VOCAB_FILE = path.join(DATA_DIR, 'db-student-vocab.json');
+const CLASSROOM_FILE = path.join(DATA_DIR, 'db-classroom.json');
 
 let pool: pg.Pool | null = null;
 let isPostgresActive = false;
@@ -259,6 +260,87 @@ export const SCHEMA_AND_MIGRATIONS_SQL = `
       ALTER TABLE session_reports ENABLE ROW LEVEL SECURITY;
       ALTER TABLE student_vocab ENABLE ROW LEVEL SECURITY;
       ALTER TABLE live_sessions ENABLE ROW LEVEL SECURITY;
+    END IF;
+  EXCEPTION WHEN OTHERS THEN
+    NULL;
+  END $$;
+
+  -- Classroom LMS tables (Supabase PostgreSQL)
+  CREATE TABLE IF NOT EXISTS classes (
+    id VARCHAR(128) PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT DEFAULT '',
+    level VARCHAR(32) DEFAULT '',
+    join_code VARCHAR(16) UNIQUE NOT NULL,
+    teacher_id VARCHAR(128) NOT NULL,
+    teacher_name TEXT NOT NULL,
+    created_at BIGINT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_classes_teacher_id ON classes(teacher_id);
+
+  CREATE TABLE IF NOT EXISTS class_enrollments (
+    class_id VARCHAR(128) NOT NULL,
+    student_id VARCHAR(128) NOT NULL,
+    student_name TEXT NOT NULL,
+    student_email TEXT DEFAULT '',
+    enrolled_at BIGINT NOT NULL,
+    PRIMARY KEY (class_id, student_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_class_enrollments_student_id ON class_enrollments(student_id);
+
+  CREATE TABLE IF NOT EXISTS class_announcements (
+    id VARCHAR(128) PRIMARY KEY,
+    class_id VARCHAR(128) NOT NULL,
+    author_id VARCHAR(128) NOT NULL,
+    author_name TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT DEFAULT '',
+    created_at BIGINT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_class_announcements_class_id ON class_announcements(class_id);
+
+  CREATE TABLE IF NOT EXISTS class_assignments (
+    id VARCHAR(128) PRIMARY KEY,
+    class_id VARCHAR(128) NOT NULL,
+    teacher_id VARCHAR(128) NOT NULL,
+    title TEXT NOT NULL,
+    instructions TEXT DEFAULT '',
+    module_type VARCHAR(32) NOT NULL DEFAULT 'listening',
+    resource_id VARCHAR(128) NOT NULL,
+    resource_title TEXT NOT NULL,
+    max_score NUMERIC DEFAULT 0,
+    due_at TEXT,
+    created_at BIGINT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_class_assignments_class_id ON class_assignments(class_id);
+
+  CREATE TABLE IF NOT EXISTS assignment_submissions (
+    id VARCHAR(128) PRIMARY KEY,
+    assignment_id VARCHAR(128) NOT NULL,
+    class_id VARCHAR(128) NOT NULL,
+    student_id VARCHAR(128) NOT NULL,
+    student_name TEXT NOT NULL,
+    answers JSONB DEFAULT '{}'::jsonb,
+    auto_score NUMERIC DEFAULT 0,
+    teacher_score NUMERIC,
+    max_score NUMERIC DEFAULT 0,
+    feedback TEXT DEFAULT '',
+    status VARCHAR(24) NOT NULL DEFAULT 'submitted',
+    submitted_at BIGINT NOT NULL,
+    graded_at BIGINT,
+    UNIQUE (assignment_id, student_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_assignment_submissions_class_id ON assignment_submissions(class_id);
+  CREATE INDEX IF NOT EXISTS idx_assignment_submissions_assignment_id ON assignment_submissions(assignment_id);
+
+  DO $$
+  BEGIN
+    IF current_user IN ('postgres', 'supabase_admin') THEN
+      ALTER TABLE classes ENABLE ROW LEVEL SECURITY;
+      ALTER TABLE class_enrollments ENABLE ROW LEVEL SECURITY;
+      ALTER TABLE class_announcements ENABLE ROW LEVEL SECURITY;
+      ALTER TABLE class_assignments ENABLE ROW LEVEL SECURITY;
+      ALTER TABLE assignment_submissions ENABLE ROW LEVEL SECURITY;
     END IF;
   EXCEPTION WHEN OTHERS THEN
     NULL;
@@ -1468,5 +1550,742 @@ export async function markLiveSessionEndedInDb(
     console.error('[DB] Error marking live session ended in PostgreSQL:', e);
   }
 }
+
+// ==========================================
+// Classroom LMS Store (Supabase / PostgreSQL + local JSON fallback)
+// ==========================================
+
+export interface ClassroomStoreData {
+  classes: Array<{
+    id: string;
+    name: string;
+    description: string;
+    level: string;
+    joinCode: string;
+    teacherId: string;
+    teacherName: string;
+    createdAt: number;
+  }>;
+  enrollments: Array<{
+    classId: string;
+    studentId: string;
+    studentName: string;
+    studentEmail: string;
+    enrolledAt: number;
+  }>;
+  announcements: Array<{
+    id: string;
+    classId: string;
+    authorId: string;
+    authorName: string;
+    title: string;
+    body: string;
+    createdAt: number;
+  }>;
+  assignments: Array<{
+    id: string;
+    classId: string;
+    teacherId: string;
+    title: string;
+    instructions: string;
+    moduleType: string;
+    resourceId: string;
+    resourceTitle: string;
+    maxScore: number;
+    dueAt: string | null;
+    createdAt: number;
+  }>;
+  submissions: Array<{
+    id: string;
+    assignmentId: string;
+    classId: string;
+    studentId: string;
+    studentName: string;
+    answers: Record<string, any>;
+    autoScore: number;
+    teacherScore: number | null;
+    maxScore: number;
+    feedback: string;
+    status: 'submitted' | 'graded';
+    submittedAt: number;
+    gradedAt: number | null;
+  }>;
+}
+
+const emptyClassroomStore = (): ClassroomStoreData => ({
+  classes: [],
+  enrollments: [],
+  announcements: [],
+  assignments: [],
+  submissions: [],
+});
+
+let memoryClassroom: ClassroomStoreData = (() => {
+  try {
+    if (fs.existsSync(CLASSROOM_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(CLASSROOM_FILE, 'utf-8'));
+      return {
+        classes: Array.isArray(parsed?.classes) ? parsed.classes : [],
+        enrollments: Array.isArray(parsed?.enrollments) ? parsed.enrollments : [],
+        announcements: Array.isArray(parsed?.announcements) ? parsed.announcements : [],
+        assignments: Array.isArray(parsed?.assignments) ? parsed.assignments : [],
+        submissions: Array.isArray(parsed?.submissions) ? parsed.submissions : [],
+      };
+    }
+  } catch {
+    // ignore corrupt local fallback file
+  }
+  return emptyClassroomStore();
+})();
+
+function persistClassroomJson() {
+  writeJsonSafe(CLASSROOM_FILE, memoryClassroom);
+}
+
+const mapClassRow = (r: any) => ({
+  id: r.id,
+  name: r.name,
+  description: r.description || '',
+  level: r.level || '',
+  joinCode: r.join_code,
+  teacherId: r.teacher_id,
+  teacherName: r.teacher_name,
+  studentCount: r.student_count !== undefined ? Number(r.student_count) : undefined,
+  assignmentCount: r.assignment_count !== undefined ? Number(r.assignment_count) : undefined,
+  createdAt: Number(r.created_at),
+});
+
+const mapEnrollmentRow = (r: any) => ({
+  classId: r.class_id,
+  studentId: r.student_id,
+  studentName: r.student_name,
+  studentEmail: r.student_email || '',
+  enrolledAt: Number(r.enrolled_at),
+});
+
+const mapAnnouncementRow = (r: any) => ({
+  id: r.id,
+  classId: r.class_id,
+  authorId: r.author_id,
+  authorName: r.author_name,
+  title: r.title,
+  body: r.body || '',
+  createdAt: Number(r.created_at),
+});
+
+const mapAssignmentRow = (r: any) => ({
+  id: r.id,
+  classId: r.class_id,
+  teacherId: r.teacher_id,
+  title: r.title,
+  instructions: r.instructions || '',
+  moduleType: r.module_type || 'listening',
+  resourceId: r.resource_id,
+  resourceTitle: r.resource_title,
+  maxScore: Number(r.max_score || 0),
+  dueAt: r.due_at || null,
+  createdAt: Number(r.created_at),
+});
+
+const mapSubmissionRow = (r: any) => ({
+  id: r.id,
+  assignmentId: r.assignment_id,
+  classId: r.class_id,
+  studentId: r.student_id,
+  studentName: r.student_name,
+  answers: r.answers && typeof r.answers === 'object' ? r.answers : {},
+  autoScore: Number(r.auto_score || 0),
+  teacherScore: r.teacher_score !== null && r.teacher_score !== undefined ? Number(r.teacher_score) : null,
+  maxScore: Number(r.max_score || 0),
+  feedback: r.feedback || '',
+  status: (r.status === 'graded' ? 'graded' : 'submitted') as 'submitted' | 'graded',
+  submittedAt: Number(r.submitted_at),
+  gradedAt: r.graded_at !== null && r.graded_at !== undefined ? Number(r.graded_at) : null,
+});
+
+export function generateClassJoinCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 6; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return code;
+}
+
+export async function getClassesForTeacher(teacherId: string, isAdmin: boolean) {
+  if (isPostgresActive && pool) {
+    try {
+      const { rows } = await pool.query(
+        `SELECT c.*,
+                (SELECT COUNT(*) FROM class_enrollments e WHERE e.class_id = c.id) AS student_count,
+                (SELECT COUNT(*) FROM class_assignments a WHERE a.class_id = c.id) AS assignment_count
+         FROM classes c
+         ${isAdmin ? '' : 'WHERE c.teacher_id = $1'}
+         ORDER BY c.created_at DESC`,
+        isAdmin ? [] : [teacherId]
+      );
+      return rows.map(mapClassRow);
+    } catch (e) {
+      console.error('[DB] Error loading teacher classes:', e);
+    }
+  }
+  return memoryClassroom.classes
+    .filter((c) => isAdmin || c.teacherId === teacherId)
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((c) => ({
+      ...c,
+      studentCount: memoryClassroom.enrollments.filter((e) => e.classId === c.id).length,
+      assignmentCount: memoryClassroom.assignments.filter((a) => a.classId === c.id).length,
+    }));
+}
+
+export async function getClassesForStudent(studentId: string) {
+  if (isPostgresActive && pool) {
+    try {
+      const { rows } = await pool.query(
+        `SELECT c.*,
+                (SELECT COUNT(*) FROM class_enrollments e2 WHERE e2.class_id = c.id) AS student_count,
+                (SELECT COUNT(*) FROM class_assignments a WHERE a.class_id = c.id) AS assignment_count
+         FROM classes c
+         INNER JOIN class_enrollments e ON e.class_id = c.id
+         WHERE e.student_id = $1
+         ORDER BY c.created_at DESC`,
+        [studentId]
+      );
+      return rows.map(mapClassRow);
+    } catch (e) {
+      console.error('[DB] Error loading student classes:', e);
+    }
+  }
+  const enrolledIds = new Set(
+    memoryClassroom.enrollments.filter((e) => e.studentId === studentId).map((e) => e.classId)
+  );
+  return memoryClassroom.classes
+    .filter((c) => enrolledIds.has(c.id))
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((c) => ({
+      ...c,
+      studentCount: memoryClassroom.enrollments.filter((e) => e.classId === c.id).length,
+      assignmentCount: memoryClassroom.assignments.filter((a) => a.classId === c.id).length,
+    }));
+}
+
+export async function getClassById(classId: string) {
+  if (isPostgresActive && pool) {
+    try {
+      const { rows } = await pool.query(
+        `SELECT c.*,
+                (SELECT COUNT(*) FROM class_enrollments e WHERE e.class_id = c.id) AS student_count,
+                (SELECT COUNT(*) FROM class_assignments a WHERE a.class_id = c.id) AS assignment_count
+         FROM classes c WHERE c.id = $1`,
+        [classId]
+      );
+      return rows[0] ? mapClassRow(rows[0]) : null;
+    } catch (e) {
+      console.error('[DB] Error getting class by id:', e);
+    }
+  }
+  const c = memoryClassroom.classes.find((x) => x.id === classId);
+  if (!c) return null;
+  return {
+    ...c,
+    studentCount: memoryClassroom.enrollments.filter((e) => e.classId === c.id).length,
+    assignmentCount: memoryClassroom.assignments.filter((a) => a.classId === c.id).length,
+  };
+}
+
+export async function getClassByJoinCode(joinCode: string) {
+  const normalized = joinCode.trim().toUpperCase();
+  if (isPostgresActive && pool) {
+    try {
+      const { rows } = await pool.query(
+        'SELECT * FROM classes WHERE UPPER(join_code) = $1',
+        [normalized]
+      );
+      return rows[0] ? mapClassRow(rows[0]) : null;
+    } catch (e) {
+      console.error('[DB] Error finding class by join code:', e);
+    }
+  }
+  return (
+    memoryClassroom.classes.find((c) => c.joinCode.toUpperCase() === normalized) || null
+  );
+}
+
+export async function createClassRecord(input: {
+  id: string;
+  name: string;
+  description: string;
+  level: string;
+  joinCode: string;
+  teacherId: string;
+  teacherName: string;
+}) {
+  const createdAt = Date.now();
+  if (isPostgresActive && pool) {
+    try {
+      await pool.query(
+        `INSERT INTO classes (id, name, description, level, join_code, teacher_id, teacher_name, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          input.id,
+          input.name,
+          input.description,
+          input.level,
+          input.joinCode,
+          input.teacherId,
+          input.teacherName,
+          createdAt,
+        ]
+      );
+      return { ...input, studentCount: 0, assignmentCount: 0, createdAt };
+    } catch (e) {
+      console.error('[DB] Error creating class:', e);
+      throw e;
+    }
+  }
+  const rec = { ...input, createdAt };
+  memoryClassroom.classes.unshift(rec);
+  persistClassroomJson();
+  return { ...rec, studentCount: 0, assignmentCount: 0 };
+}
+
+export async function updateClassJoinCode(classId: string, joinCode: string) {
+  if (isPostgresActive && pool) {
+    try {
+      await pool.query('UPDATE classes SET join_code = $1 WHERE id = $2', [joinCode, classId]);
+      return joinCode;
+    } catch (e) {
+      console.error('[DB] Error updating class join code:', e);
+      throw e;
+    }
+  }
+  const target = memoryClassroom.classes.find((c) => c.id === classId);
+  if (target) {
+    target.joinCode = joinCode;
+    persistClassroomJson();
+  }
+  return joinCode;
+}
+
+export async function deleteClassRecord(classId: string) {
+  if (isPostgresActive && pool) {
+    try {
+      await pool.query('DELETE FROM assignment_submissions WHERE class_id = $1', [classId]);
+      await pool.query('DELETE FROM class_assignments WHERE class_id = $1', [classId]);
+      await pool.query('DELETE FROM class_announcements WHERE class_id = $1', [classId]);
+      await pool.query('DELETE FROM class_enrollments WHERE class_id = $1', [classId]);
+      await pool.query('DELETE FROM classes WHERE id = $1', [classId]);
+      return;
+    } catch (e) {
+      console.error('[DB] Error deleting class:', e);
+      throw e;
+    }
+  }
+  memoryClassroom.classes = memoryClassroom.classes.filter((c) => c.id !== classId);
+  memoryClassroom.enrollments = memoryClassroom.enrollments.filter((e) => e.classId !== classId);
+  memoryClassroom.announcements = memoryClassroom.announcements.filter((a) => a.classId !== classId);
+  memoryClassroom.assignments = memoryClassroom.assignments.filter((a) => a.classId !== classId);
+  memoryClassroom.submissions = memoryClassroom.submissions.filter((s) => s.classId !== classId);
+  persistClassroomJson();
+}
+
+export async function getClassEnrollments(classId: string) {
+  if (isPostgresActive && pool) {
+    try {
+      const { rows } = await pool.query(
+        'SELECT * FROM class_enrollments WHERE class_id = $1 ORDER BY student_name ASC',
+        [classId]
+      );
+      return rows.map(mapEnrollmentRow);
+    } catch (e) {
+      console.error('[DB] Error loading class enrollments:', e);
+    }
+  }
+  return memoryClassroom.enrollments
+    .filter((e) => e.classId === classId)
+    .sort((a, b) => a.studentName.localeCompare(b.studentName));
+}
+
+export async function enrollStudentInClass(
+  classId: string,
+  student: { id: string; name: string; email?: string }
+) {
+  const enrolledAt = Date.now();
+  if (isPostgresActive && pool) {
+    try {
+      await pool.query(
+        `INSERT INTO class_enrollments (class_id, student_id, student_name, student_email, enrolled_at)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (class_id, student_id) DO UPDATE SET
+           student_name = EXCLUDED.student_name,
+           student_email = EXCLUDED.student_email`,
+        [classId, student.id, student.name, student.email || '', enrolledAt]
+      );
+      return {
+        classId,
+        studentId: student.id,
+        studentName: student.name,
+        studentEmail: student.email || '',
+        enrolledAt,
+      };
+    } catch (e) {
+      console.error('[DB] Error enrolling student:', e);
+      throw e;
+    }
+  }
+  const existing = memoryClassroom.enrollments.find(
+    (e) => e.classId === classId && e.studentId === student.id
+  );
+  if (existing) {
+    existing.studentName = student.name;
+    existing.studentEmail = student.email || '';
+    persistClassroomJson();
+    return existing;
+  }
+  const rec = {
+    classId,
+    studentId: student.id,
+    studentName: student.name,
+    studentEmail: student.email || '',
+    enrolledAt,
+  };
+  memoryClassroom.enrollments.push(rec);
+  persistClassroomJson();
+  return rec;
+}
+
+export async function unenrollStudentFromClass(classId: string, studentId: string) {
+  if (isPostgresActive && pool) {
+    try {
+      await pool.query(
+        'DELETE FROM class_enrollments WHERE class_id = $1 AND student_id = $2',
+        [classId, studentId]
+      );
+      return;
+    } catch (e) {
+      console.error('[DB] Error unenrolling student:', e);
+      throw e;
+    }
+  }
+  memoryClassroom.enrollments = memoryClassroom.enrollments.filter(
+    (e) => !(e.classId === classId && e.studentId === studentId)
+  );
+  persistClassroomJson();
+}
+
+export async function getClassAnnouncements(classId: string) {
+  if (isPostgresActive && pool) {
+    try {
+      const { rows } = await pool.query(
+        'SELECT * FROM class_announcements WHERE class_id = $1 ORDER BY created_at DESC',
+        [classId]
+      );
+      return rows.map(mapAnnouncementRow);
+    } catch (e) {
+      console.error('[DB] Error loading announcements:', e);
+    }
+  }
+  return memoryClassroom.announcements
+    .filter((a) => a.classId === classId)
+    .sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export async function createClassAnnouncement(input: {
+  id: string;
+  classId: string;
+  authorId: string;
+  authorName: string;
+  title: string;
+  body: string;
+}) {
+  const createdAt = Date.now();
+  if (isPostgresActive && pool) {
+    try {
+      await pool.query(
+        `INSERT INTO class_announcements (id, class_id, author_id, author_name, title, body, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [input.id, input.classId, input.authorId, input.authorName, input.title, input.body, createdAt]
+      );
+      return { ...input, createdAt };
+    } catch (e) {
+      console.error('[DB] Error creating announcement:', e);
+      throw e;
+    }
+  }
+  const rec = { ...input, createdAt };
+  memoryClassroom.announcements.unshift(rec);
+  persistClassroomJson();
+  return rec;
+}
+
+export async function deleteClassAnnouncement(announcementId: string, classId: string) {
+  if (isPostgresActive && pool) {
+    try {
+      await pool.query(
+        'DELETE FROM class_announcements WHERE id = $1 AND class_id = $2',
+        [announcementId, classId]
+      );
+      return;
+    } catch (e) {
+      console.error('[DB] Error deleting announcement:', e);
+      throw e;
+    }
+  }
+  memoryClassroom.announcements = memoryClassroom.announcements.filter(
+    (a) => !(a.id === announcementId && a.classId === classId)
+  );
+  persistClassroomJson();
+}
+
+export async function getClassAssignments(classId: string) {
+  if (isPostgresActive && pool) {
+    try {
+      const { rows } = await pool.query(
+        'SELECT * FROM class_assignments WHERE class_id = $1 ORDER BY created_at DESC',
+        [classId]
+      );
+      return rows.map(mapAssignmentRow);
+    } catch (e) {
+      console.error('[DB] Error loading assignments:', e);
+    }
+  }
+  return memoryClassroom.assignments
+    .filter((a) => a.classId === classId)
+    .sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export async function getAssignmentById(assignmentId: string) {
+  if (isPostgresActive && pool) {
+    try {
+      const { rows } = await pool.query(
+        'SELECT * FROM class_assignments WHERE id = $1',
+        [assignmentId]
+      );
+      return rows[0] ? mapAssignmentRow(rows[0]) : null;
+    } catch (e) {
+      console.error('[DB] Error loading assignment:', e);
+    }
+  }
+  return memoryClassroom.assignments.find((a) => a.id === assignmentId) || null;
+}
+
+export async function createClassAssignment(input: {
+  id: string;
+  classId: string;
+  teacherId: string;
+  title: string;
+  instructions: string;
+  moduleType: string;
+  resourceId: string;
+  resourceTitle: string;
+  maxScore: number;
+  dueAt: string | null;
+}) {
+  const createdAt = Date.now();
+  if (isPostgresActive && pool) {
+    try {
+      await pool.query(
+        `INSERT INTO class_assignments (id, class_id, teacher_id, title, instructions, module_type, resource_id, resource_title, max_score, due_at, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+        [
+          input.id,
+          input.classId,
+          input.teacherId,
+          input.title,
+          input.instructions,
+          input.moduleType,
+          input.resourceId,
+          input.resourceTitle,
+          input.maxScore,
+          input.dueAt,
+          createdAt,
+        ]
+      );
+      return { ...input, createdAt };
+    } catch (e) {
+      console.error('[DB] Error creating assignment:', e);
+      throw e;
+    }
+  }
+  const rec = { ...input, createdAt };
+  memoryClassroom.assignments.unshift(rec);
+  persistClassroomJson();
+  return rec;
+}
+
+export async function deleteClassAssignment(assignmentId: string, classId: string) {
+  if (isPostgresActive && pool) {
+    try {
+      await pool.query('DELETE FROM assignment_submissions WHERE assignment_id = $1', [assignmentId]);
+      await pool.query('DELETE FROM class_assignments WHERE id = $1 AND class_id = $2', [
+        assignmentId,
+        classId,
+      ]);
+      return;
+    } catch (e) {
+      console.error('[DB] Error deleting assignment:', e);
+      throw e;
+    }
+  }
+  memoryClassroom.submissions = memoryClassroom.submissions.filter(
+    (s) => s.assignmentId !== assignmentId
+  );
+  memoryClassroom.assignments = memoryClassroom.assignments.filter(
+    (a) => !(a.id === assignmentId && a.classId === classId)
+  );
+  persistClassroomJson();
+}
+
+export async function getSubmissionsForClass(classId: string, studentId?: string) {
+  if (isPostgresActive && pool) {
+    try {
+      const { rows } = await pool.query(
+        studentId
+          ? 'SELECT * FROM assignment_submissions WHERE class_id = $1 AND student_id = $2 ORDER BY submitted_at DESC'
+          : 'SELECT * FROM assignment_submissions WHERE class_id = $1 ORDER BY submitted_at DESC',
+        studentId ? [classId, studentId] : [classId]
+      );
+      return rows.map(mapSubmissionRow);
+    } catch (e) {
+      console.error('[DB] Error loading class submissions:', e);
+    }
+  }
+  return memoryClassroom.submissions
+    .filter((s) => s.classId === classId && (!studentId || s.studentId === studentId))
+    .sort((a, b) => b.submittedAt - a.submittedAt);
+}
+
+export async function getSubmissionsForAssignment(assignmentId: string) {
+  if (isPostgresActive && pool) {
+    try {
+      const { rows } = await pool.query(
+        'SELECT * FROM assignment_submissions WHERE assignment_id = $1 ORDER BY submitted_at DESC',
+        [assignmentId]
+      );
+      return rows.map(mapSubmissionRow);
+    } catch (e) {
+      console.error('[DB] Error loading assignment submissions:', e);
+    }
+  }
+  return memoryClassroom.submissions
+    .filter((s) => s.assignmentId === assignmentId)
+    .sort((a, b) => b.submittedAt - a.submittedAt);
+}
+
+export async function getSubmissionById(submissionId: string) {
+  if (isPostgresActive && pool) {
+    try {
+      const { rows } = await pool.query(
+        'SELECT * FROM assignment_submissions WHERE id = $1',
+        [submissionId]
+      );
+      return rows[0] ? mapSubmissionRow(rows[0]) : null;
+    } catch (e) {
+      console.error('[DB] Error loading submission by id:', e);
+    }
+  }
+  return memoryClassroom.submissions.find((s) => s.id === submissionId) || null;
+}
+
+export async function upsertAssignmentSubmission(input: {
+  id: string;
+  assignmentId: string;
+  classId: string;
+  studentId: string;
+  studentName: string;
+  answers: Record<string, any>;
+  autoScore: number;
+  maxScore: number;
+}) {
+  const submittedAt = Date.now();
+  if (isPostgresActive && pool) {
+    try {
+      const { rows } = await pool.query(
+        `INSERT INTO assignment_submissions (id, assignment_id, class_id, student_id, student_name, answers, auto_score, teacher_score, max_score, feedback, status, submitted_at, graded_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, $8, '', 'submitted', $9, NULL)
+         ON CONFLICT (assignment_id, student_id) DO UPDATE SET
+           student_name = EXCLUDED.student_name,
+           answers = EXCLUDED.answers,
+           auto_score = EXCLUDED.auto_score,
+           max_score = EXCLUDED.max_score,
+           status = 'submitted',
+           submitted_at = EXCLUDED.submitted_at
+         RETURNING *`,
+        [
+          input.id,
+          input.assignmentId,
+          input.classId,
+          input.studentId,
+          input.studentName,
+          JSON.stringify(input.answers || {}),
+          input.autoScore,
+          input.maxScore,
+          submittedAt,
+        ]
+      );
+      return mapSubmissionRow(rows[0]);
+    } catch (e) {
+      console.error('[DB] Error saving assignment submission:', e);
+      throw e;
+    }
+  }
+  const existing = memoryClassroom.submissions.find(
+    (s) => s.assignmentId === input.assignmentId && s.studentId === input.studentId
+  );
+  if (existing) {
+    existing.studentName = input.studentName;
+    existing.answers = input.answers || {};
+    existing.autoScore = input.autoScore;
+    existing.maxScore = input.maxScore;
+    existing.status = 'submitted';
+    existing.submittedAt = submittedAt;
+    persistClassroomJson();
+    return existing;
+  }
+  const rec = {
+    ...input,
+    teacherScore: null,
+    feedback: '',
+    status: 'submitted' as const,
+    submittedAt,
+    gradedAt: null,
+  };
+  memoryClassroom.submissions.unshift(rec);
+  persistClassroomJson();
+  return rec;
+}
+
+export async function gradeAssignmentSubmission(
+  submissionId: string,
+  teacherScore: number | null,
+  feedback: string
+) {
+  const gradedAt = Date.now();
+  if (isPostgresActive && pool) {
+    try {
+      const { rows } = await pool.query(
+        `UPDATE assignment_submissions
+         SET teacher_score = $1, feedback = $2, status = 'graded', graded_at = $3
+         WHERE id = $4
+         RETURNING *`,
+        [teacherScore, feedback, gradedAt, submissionId]
+      );
+      return rows[0] ? mapSubmissionRow(rows[0]) : null;
+    } catch (e) {
+      console.error('[DB] Error grading assignment submission:', e);
+      throw e;
+    }
+  }
+  const target = memoryClassroom.submissions.find((s) => s.id === submissionId);
+  if (!target) return null;
+  target.teacherScore = teacherScore;
+  target.feedback = feedback;
+  target.status = 'graded';
+  target.gradedAt = gradedAt;
+  persistClassroomJson();
+  return target;
+}
+
 
 

@@ -255,3 +255,87 @@ export interface AutoDictationReport {
   percentage: number;
   results: AutoDictationQuestionResult[];
 }
+
+// ==========================================
+// LMS & Classroom Types
+// ==========================================
+
+export type LMSModuleId =
+  | 'vocabulary'
+  | 'grammar'
+  | 'listening'
+  | 'reading'
+  | 'speaking'
+  | 'writing'
+  | 'classroom';
+
+export interface ClassroomClass {
+  id: string;
+  name: string;
+  description: string;
+  level: string;
+  joinCode: string;
+  teacherId: string;
+  teacherName: string;
+  studentCount?: number;
+  assignmentCount?: number;
+  createdAt: number;
+}
+
+export interface ClassEnrollment {
+  classId: string;
+  studentId: string;
+  studentName: string;
+  studentEmail: string;
+  enrolledAt: number;
+}
+
+export interface ClassAnnouncement {
+  id: string;
+  classId: string;
+  authorId: string;
+  authorName: string;
+  title: string;
+  body: string;
+  createdAt: number;
+}
+
+export interface ClassAssignment {
+  id: string;
+  classId: string;
+  teacherId: string;
+  title: string;
+  instructions: string;
+  moduleType: Exclude<LMSModuleId, 'classroom'>;
+  resourceId: string;
+  resourceTitle: string;
+  maxScore: number;
+  dueAt: string | null;
+  createdAt: number;
+}
+
+export interface AssignmentSubmission {
+  id: string;
+  assignmentId: string;
+  classId: string;
+  studentId: string;
+  studentName: string;
+  answers: Record<string, StudentAnswer>;
+  autoScore: number;
+  teacherScore: number | null;
+  maxScore: number;
+  feedback: string;
+  status: 'submitted' | 'graded';
+  submittedAt: number;
+  gradedAt: number | null;
+}
+
+export interface ActiveAssignmentContext {
+  assignmentId: string;
+  classId: string;
+  className: string;
+  title: string;
+  dueAt: string | null;
+  maxScore: number;
+}
+

@@ -1,5 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { Lesson, Question, StudentAnswer, LessonSubmission, VocabEntry } from '../types';
+import {
+  Lesson,
+  Question,
+  StudentAnswer,
+  LessonSubmission,
+  VocabEntry,
+  ActiveAssignmentContext,
+} from '../types';
 import { UnifiedPlayer } from './UnifiedPlayer';
 import { InteractiveCaptions } from './InteractiveCaptions';
 import { StudentQuestionsPanel } from './StudentQuestionsPanel';
@@ -27,6 +34,7 @@ interface HomeworkPlayerProps {
   studentName: string;
   userId?: string;
   isAutoDictation?: boolean;
+  assignmentContext?: ActiveAssignmentContext | null;
   onFinish: (submission: LessonSubmission) => void;
   onBack: () => void;
 }
@@ -37,6 +45,7 @@ export const HomeworkPlayer: React.FC<HomeworkPlayerProps> = ({
   studentName,
   userId,
   isAutoDictation = false,
+  assignmentContext = null,
   onFinish,
   onBack,
 }) => {
@@ -198,11 +207,19 @@ export const HomeworkPlayer: React.FC<HomeworkPlayerProps> = ({
           </button>
           <div>
             <div className="text-xs font-semibold text-amber-600 uppercase tracking-wider">
-              {isAutoDictation
+              {assignmentContext
+                ? `Class Assignment · ${assignmentContext.className}${
+                    assignmentContext.dueAt
+                      ? ` · Due ${new Date(assignmentContext.dueAt).toLocaleDateString()}`
+                      : ''
+                  }`
+                : isAutoDictation
                 ? 'Auto-Dictation Practice · Device Only'
                 : 'Self-Paced Listening Homework'}
             </div>
-            <h2 className="text-lg font-bold text-slate-900">{lesson.title}</h2>
+            <h2 className="text-lg font-bold text-slate-900">
+              {assignmentContext ? assignmentContext.title : lesson.title}
+            </h2>
           </div>
         </div>
 
@@ -240,7 +257,13 @@ export const HomeworkPlayer: React.FC<HomeworkPlayerProps> = ({
               className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs tracking-wide transition-colors shadow-xs cursor-pointer flex items-center gap-1.5"
             >
               <Check className="w-4 h-4" />
-              <span>{isAutoDictation ? 'Finish & View Report' : 'Submit & Finish'}</span>
+              <span>
+                {assignmentContext
+                  ? 'Submit Assignment'
+                  : isAutoDictation
+                  ? 'Finish & View Report'
+                  : 'Submit & Finish'}
+              </span>
             </button>
           )}
         </div>

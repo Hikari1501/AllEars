@@ -47,6 +47,29 @@ import {
   upsertLiveSessionInDb,
   markLiveSessionEndedInDb,
   syncStudentSavedVocab,
+  generateClassJoinCode,
+  getClassesForTeacher,
+  getClassesForStudent,
+  getClassById,
+  getClassByJoinCode,
+  createClassRecord,
+  updateClassJoinCode,
+  deleteClassRecord,
+  getClassEnrollments,
+  enrollStudentInClass,
+  unenrollStudentFromClass,
+  getClassAnnouncements,
+  createClassAnnouncement,
+  deleteClassAnnouncement,
+  getClassAssignments,
+  getAssignmentById,
+  createClassAssignment,
+  deleteClassAssignment,
+  getSubmissionsForClass,
+  getSubmissionsForAssignment,
+  getSubmissionById,
+  upsertAssignmentSubmission,
+  gradeAssignmentSubmission,
 } from './server/db.ts';
 import {
   exportDatabaseSnapshot,
@@ -2225,6 +2248,483 @@ app.delete('/api/student-vocab/:studentId/:word', async (req: Request, res: Resp
   } catch (e) {
     console.error('[API] Error removing student vocabulary word:', e);
     res.status(500).json({ error: 'Failed to remove vocabulary word' });
+  }
+});
+
+// ==========================================
+// Classroom LMS API Endpoints
+// ==========================================
+
+async function verifyClassTeacherOwner(req: Request, classId: string) {
+  const teacher = await verifyTeacherOrAdminRequester(req);
+  if (!teacher) return null;
+  const classroom = await getClassById(classId);
+  if (!classroom) return { teacher, classroom: null };
+  if (teacher.isAdmin || classroom.teacherId === teacher.id) {
+    return { teacher, classroom };
+  }
+  return null;
+}
+
+app.get('/api/classes', async (req: Request, res: Response) => {
+  try {
+    const teacher = await verifyTeacherOrAdminRequester(req);
+    if (teacher) {
+      const classes = await getClassesForTeacher(teacher.id, Boolean(teacher.isAdmin));
+      return res.json({ classes });
+    }
+    const studentId = (
+      req.headers['x-student-id'] ||
+      req.headers['x-user-id'] ||
+      req.query.studentId ||
+      ''
+    )
+      .toString()
+      .trim();
+    if (!studentId || studentId === 'student-guest') {
+      return res.status(401).json({ error: 'Please sign in to access Classroom.' });
+    }
+    const student = await getStudentById(studentId);
+    if (!student) {
+      return res.status(401).json({ error: 'Student account not found.' });
+    }
+    const classes = await getClassesForStudent(student.id);
+    return res.json({ classes });
+  } catch (e) {
+    console.error('[API] Error loading classes:', e);
+    res.status(500).json({ error: 'Failed to load classes' });
+  }
+});
+
+app.post('/api/classes', async (req: Request, res: Response) => {
+  const teacher = await verifyTeacherOrAdminRequester(req);
+  if (!teacher) {
+    return res.status(403).json({ error: 'Only teachers can create classes.' });
+  }
+  const name = (req.body?.name || '').toString().trim();
+  const description = (req.body?.description || '').toString().trim();
+  const level = (req.body?.level || '').toString().trim();
+  if (!name) {
+    return res.status(400).json({ error: 'Class name is required.' });
+  }
+  try {
+    let joinCode = generateClassJoinCode();
+    for (let i = 0; i < 5; i++) {
+      const collision = await getClassByJoinCode(joinCode);
+      if (!collision) break;
+      joinCode = generateClassJoinCode();
+    }
+    const classroom = await createClassRecord({
+      id: `cls-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      description,
+      level,
+      joinCode,
+      teacherId: teacher.id,
+      teacherName: teacher.name,
+    });
+    res.json({ success: true, classroom });
+  } catch (e) {
+    console.error('[API] Error creating class:', e);
+    res.status(500).json({ error: 'Failed to create class' });
+  }
+});
+
+app.post('/api/classes/join', async (req: Request, res: Response) => {
+  const studentId = (
+    req.headers['x-student-id'] ||
+    req.headers['x-user-id'] ||
+    req.body?.studentId ||
+    ''
+  )
+    .toString()
+    .trim();
+  const joinCode = (req.body?.joinCode || '').toString().trim().toUpperCase();
+  if (!studentId || studentId === 'student-guest') {
+    return res.status(401).json({ error: 'Please sign in as a student to join a class.' });
+  }
+  if (!joinCode) {
+    return res.status(400).json({ error: 'Class join code is required.' });
+  }
+  try {
+    const student = await getStudentById(studentId);
+    if (!student) {
+      return res.status(404).json({ error: 'Student account not found.' });
+    }
+    const classroom = await getClassByJoinCode(joinCode);
+    if (!classroom) {
+      return res.status(404).json({ error: 'No class found with that join code.' });
+    }
+    await enrollStudentInClass(classroom.id, {
+      id: student.id,
+      name: student.name,
+      email: student.email,
+    });
+    res.json({ success: true, classroom });
+  } catch (e) {
+    console.error('[API] Error joining class:', e);
+    res.status(500).json({ error: 'Failed to join class' });
+  }
+});
+
+app.get('/api/classes/:classId', async (req: Request, res: Response) => {
+  const { classId } = req.params;
+  try {
+    const classroom = await getClassById(classId);
+    if (!classroom) {
+      return res.status(404).json({ error: 'Class not found.' });
+    }
+
+    const teacher = await verifyTeacherOrAdminRequester(req);
+    const isOwnerTeacher = Boolean(
+      teacher && (teacher.isAdmin || classroom.teacherId === teacher.id)
+    );
+
+    let studentId = '';
+    if (!isOwnerTeacher) {
+      studentId = (
+        req.headers['x-student-id'] ||
+        req.headers['x-user-id'] ||
+        req.query.studentId ||
+        ''
+      )
+        .toString()
+        .trim();
+      if (!studentId || studentId === 'student-guest') {
+        return res.status(401).json({ error: 'Please sign in to view this class.' });
+      }
+      const enrollmentsCheck = await getClassEnrollments(classId);
+      const isEnrolled = enrollmentsCheck.some((e) => e.studentId === studentId);
+      if (!isEnrolled) {
+        return res.status(403).json({ error: 'You are not enrolled in this class.' });
+      }
+    }
+
+    const [enrollments, announcements, assignments, submissions] = await Promise.all([
+      getClassEnrollments(classId),
+      getClassAnnouncements(classId),
+      getClassAssignments(classId),
+      getSubmissionsForClass(classId, isOwnerTeacher ? undefined : studentId),
+    ]);
+
+    res.json({
+      classroom: {
+        ...classroom,
+        studentCount: enrollments.length,
+        assignmentCount: assignments.length,
+      },
+      enrollments,
+      announcements,
+      assignments,
+      submissions,
+      isTeacherOwner: isOwnerTeacher,
+    });
+  } catch (e) {
+    console.error('[API] Error loading class detail:', e);
+    res.status(500).json({ error: 'Failed to load class details' });
+  }
+});
+
+app.delete('/api/classes/:classId', async (req: Request, res: Response) => {
+  const check = await verifyClassTeacherOwner(req, req.params.classId);
+  if (!check) return res.status(403).json({ error: 'Permission denied.' });
+  if (!check.classroom) return res.status(404).json({ error: 'Class not found.' });
+  try {
+    await deleteClassRecord(req.params.classId);
+    res.json({ success: true });
+  } catch (e) {
+    console.error('[API] Error deleting class:', e);
+    res.status(500).json({ error: 'Failed to delete class' });
+  }
+});
+
+app.post('/api/classes/:classId/regenerate-code', async (req: Request, res: Response) => {
+  const check = await verifyClassTeacherOwner(req, req.params.classId);
+  if (!check) return res.status(403).json({ error: 'Permission denied.' });
+  if (!check.classroom) return res.status(404).json({ error: 'Class not found.' });
+  try {
+    let joinCode = generateClassJoinCode();
+    for (let i = 0; i < 5; i++) {
+      const collision = await getClassByJoinCode(joinCode);
+      if (!collision) break;
+      joinCode = generateClassJoinCode();
+    }
+    await updateClassJoinCode(req.params.classId, joinCode);
+    res.json({ success: true, joinCode });
+  } catch (e) {
+    console.error('[API] Error regenerating join code:', e);
+    res.status(500).json({ error: 'Failed to regenerate code' });
+  }
+});
+
+app.post('/api/classes/:classId/enroll', async (req: Request, res: Response) => {
+  const check = await verifyClassTeacherOwner(req, req.params.classId);
+  if (!check) return res.status(403).json({ error: 'Permission denied.' });
+  if (!check.classroom) return res.status(404).json({ error: 'Class not found.' });
+
+  const studentIds: string[] = Array.isArray(req.body?.studentIds)
+    ? req.body.studentIds
+    : req.body?.studentId
+    ? [req.body.studentId]
+    : [];
+  if (studentIds.length === 0) {
+    return res.status(400).json({ error: 'Select at least one student to add.' });
+  }
+
+  try {
+    const added = [];
+    for (const sid of studentIds) {
+      const student = await getStudentById(sid);
+      if (student) {
+        const rec = await enrollStudentInClass(req.params.classId, {
+          id: student.id,
+          name: student.name,
+          email: student.email,
+        });
+        added.push(rec);
+      }
+    }
+    const enrollments = await getClassEnrollments(req.params.classId);
+    res.json({ success: true, addedCount: added.length, enrollments });
+  } catch (e) {
+    console.error('[API] Error enrolling students:', e);
+    res.status(500).json({ error: 'Failed to add students' });
+  }
+});
+
+app.delete('/api/classes/:classId/enroll/:studentId', async (req: Request, res: Response) => {
+  const check = await verifyClassTeacherOwner(req, req.params.classId);
+  if (!check) return res.status(403).json({ error: 'Permission denied.' });
+  if (!check.classroom) return res.status(404).json({ error: 'Class not found.' });
+  try {
+    await unenrollStudentFromClass(req.params.classId, req.params.studentId);
+    res.json({ success: true });
+  } catch (e) {
+    console.error('[API] Error removing student from class:', e);
+    res.status(500).json({ error: 'Failed to remove student' });
+  }
+});
+
+app.post('/api/classes/:classId/announcements', async (req: Request, res: Response) => {
+  const check = await verifyClassTeacherOwner(req, req.params.classId);
+  if (!check) return res.status(403).json({ error: 'Permission denied.' });
+  if (!check.classroom) return res.status(404).json({ error: 'Class not found.' });
+
+  const title = (req.body?.title || '').toString().trim();
+  const body = (req.body?.body || '').toString().trim();
+  if (!title && !body) {
+    return res.status(400).json({ error: 'Announcement title or message is required.' });
+  }
+  try {
+    const announcement = await createClassAnnouncement({
+      id: `ann-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      classId: req.params.classId,
+      authorId: check.teacher.id,
+      authorName: check.teacher.name,
+      title: title || 'Class Announcement',
+      body,
+    });
+    res.json({ success: true, announcement });
+  } catch (e) {
+    console.error('[API] Error creating announcement:', e);
+    res.status(500).json({ error: 'Failed to post announcement' });
+  }
+});
+
+app.delete('/api/classes/:classId/announcements/:announcementId', async (req: Request, res: Response) => {
+  const check = await verifyClassTeacherOwner(req, req.params.classId);
+  if (!check) return res.status(403).json({ error: 'Permission denied.' });
+  if (!check.classroom) return res.status(404).json({ error: 'Class not found.' });
+  try {
+    await deleteClassAnnouncement(req.params.announcementId, req.params.classId);
+    res.json({ success: true });
+  } catch (e) {
+    console.error('[API] Error deleting announcement:', e);
+    res.status(500).json({ error: 'Failed to delete announcement' });
+  }
+});
+
+app.post('/api/classes/:classId/assignments', async (req: Request, res: Response) => {
+  const check = await verifyClassTeacherOwner(req, req.params.classId);
+  if (!check) return res.status(403).json({ error: 'Permission denied.' });
+  if (!check.classroom) return res.status(404).json({ error: 'Class not found.' });
+
+  const title = (req.body?.title || '').toString().trim();
+  const instructions = (req.body?.instructions || '').toString().trim();
+  const moduleType = (req.body?.moduleType || 'listening').toString().trim().toLowerCase();
+  const resourceId = (req.body?.resourceId || '').toString().trim();
+  let resourceTitle = (req.body?.resourceTitle || '').toString().trim();
+  let maxScore = Number(req.body?.maxScore || 0);
+  const dueAt = req.body?.dueAt ? req.body.dueAt.toString().trim() : null;
+
+  if (!resourceId) {
+    return res.status(400).json({ error: 'Please select a lesson or activity to assign.' });
+  }
+
+  try {
+    if (moduleType === 'listening') {
+      const lesson = await getLessonById(resourceId);
+      if (lesson) {
+        if (!resourceTitle) resourceTitle = lesson.title;
+        if (!maxScore || maxScore <= 0) {
+          maxScore = calculateTotalMaxPoints(lesson.questions || []);
+        }
+      }
+    }
+    const assignment = await createClassAssignment({
+      id: `asg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      classId: req.params.classId,
+      teacherId: check.teacher.id,
+      title: title || resourceTitle || 'Assigned Activity',
+      instructions,
+      moduleType,
+      resourceId,
+      resourceTitle: resourceTitle || title || 'Assigned Lesson',
+      maxScore: Math.max(0, maxScore),
+      dueAt,
+    });
+    res.json({ success: true, assignment });
+  } catch (e) {
+    console.error('[API] Error creating assignment:', e);
+    res.status(500).json({ error: 'Failed to create assignment' });
+  }
+});
+
+app.delete('/api/classes/:classId/assignments/:assignmentId', async (req: Request, res: Response) => {
+  const check = await verifyClassTeacherOwner(req, req.params.classId);
+  if (!check) return res.status(403).json({ error: 'Permission denied.' });
+  if (!check.classroom) return res.status(404).json({ error: 'Class not found.' });
+  try {
+    await deleteClassAssignment(req.params.assignmentId, req.params.classId);
+    res.json({ success: true });
+  } catch (e) {
+    console.error('[API] Error deleting assignment:', e);
+    res.status(500).json({ error: 'Failed to delete assignment' });
+  }
+});
+
+app.get('/api/assignments/:assignmentId/report', async (req: Request, res: Response) => {
+  try {
+    const assignment = await getAssignmentById(req.params.assignmentId);
+    if (!assignment) {
+      return res.status(404).json({ error: 'Assignment not found.' });
+    }
+    const check = await verifyClassTeacherOwner(req, assignment.classId);
+    if (!check) return res.status(403).json({ error: 'Permission denied.' });
+
+    const [enrollments, submissions] = await Promise.all([
+      getClassEnrollments(assignment.classId),
+      getSubmissionsForAssignment(assignment.id),
+    ]);
+    res.json({ assignment, enrollments, submissions });
+  } catch (e) {
+    console.error('[API] Error loading assignment report:', e);
+    res.status(500).json({ error: 'Failed to load assignment report' });
+  }
+});
+
+app.post('/api/assignments/:assignmentId/submit', async (req: Request, res: Response) => {
+  const studentId = (
+    req.headers['x-student-id'] ||
+    req.headers['x-user-id'] ||
+    req.body?.studentId ||
+    ''
+  )
+    .toString()
+    .trim();
+  if (!studentId || studentId === 'student-guest') {
+    return res.status(401).json({ error: 'Please sign in as a student to submit assignments.' });
+  }
+  try {
+    const assignment = await getAssignmentById(req.params.assignmentId);
+    if (!assignment) {
+      return res.status(404).json({ error: 'Assignment not found.' });
+    }
+    const student = await getStudentById(studentId);
+    if (!student) {
+      return res.status(404).json({ error: 'Student account not found.' });
+    }
+    const enrollments = await getClassEnrollments(assignment.classId);
+    if (!enrollments.some((e) => e.studentId === student.id)) {
+      return res.status(403).json({ error: 'You are not enrolled in this class.' });
+    }
+
+    const answers = req.body?.answers && typeof req.body.answers === 'object' ? req.body.answers : {};
+    const maxScore = Number(req.body?.maxScore ?? assignment.maxScore ?? 0);
+    const autoScore = Number(req.body?.autoScore ?? req.body?.totalScore ?? 0);
+
+    const submission = await upsertAssignmentSubmission({
+      id: `asub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      assignmentId: assignment.id,
+      classId: assignment.classId,
+      studentId: student.id,
+      studentName: student.name,
+      answers,
+      autoScore,
+      maxScore,
+    });
+
+    // Mirror into standard homework reports for teacher Analytics
+    if (assignment.moduleType === 'listening') {
+      const lesson = await getLessonById(assignment.resourceId);
+      const percentage = maxScore > 0 ? Math.round((autoScore / maxScore) * 100) : 100;
+      await saveSessionReport({
+        sessionId: `hw-asg-${assignment.id}-${student.id}-${Date.now()}`,
+        lessonId: assignment.resourceId,
+        lessonTitle: lesson ? lesson.title : assignment.resourceTitle,
+        teacherId: assignment.teacherId,
+        teacherName: 'Teacher',
+        mode: 'homework',
+        createdAt: Date.now(),
+        endedAt: Date.now(),
+        totalStudents: 1,
+        averageScore: percentage,
+        students: [
+          {
+            id: student.id,
+            name: student.name,
+            score: autoScore,
+            maxScore,
+            percentage,
+            answers,
+            completedAt: new Date().toLocaleString(),
+          },
+        ],
+      }).catch(() => {});
+    }
+
+    res.json({ success: true, submission });
+  } catch (e) {
+    console.error('[API] Error submitting assignment:', e);
+    res.status(500).json({ error: 'Failed to submit assignment' });
+  }
+});
+
+app.post('/api/submissions/:submissionId/grade', async (req: Request, res: Response) => {
+  try {
+    const existing = await getSubmissionById(req.params.submissionId);
+    if (!existing) {
+      return res.status(404).json({ error: 'Submission not found.' });
+    }
+    const check = await verifyClassTeacherOwner(req, existing.classId);
+    if (!check) return res.status(403).json({ error: 'Permission denied.' });
+
+    const rawScore = req.body?.teacherScore;
+    const teacherScore =
+      rawScore === null || rawScore === undefined || rawScore === ''
+        ? null
+        : Math.max(0, Number(rawScore));
+    const feedback = (req.body?.feedback || '').toString().trim();
+
+    const updated = await gradeAssignmentSubmission(
+      existing.id,
+      Number.isFinite(teacherScore) ? teacherScore : null,
+      feedback
+    );
+    res.json({ success: true, submission: updated });
+  } catch (e) {
+    console.error('[API] Error grading submission:', e);
+    res.status(500).json({ error: 'Failed to save grade' });
   }
 });
 

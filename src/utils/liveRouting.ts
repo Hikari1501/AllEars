@@ -1,10 +1,45 @@
+export type ComingSoonModuleId =
+  | 'vocabulary'
+  | 'grammar'
+  | 'reading'
+  | 'speaking'
+  | 'writing';
+
 export type AppRoute =
   | { kind: 'home' }
+  | { kind: 'listening' }
+  | { kind: 'classroom' }
+  | { kind: 'classroom-detail'; classId: string }
+  | { kind: 'coming-soon'; moduleId: ComingSoonModuleId }
   | { kind: 'live-hub' }
   | { kind: 'live-room'; pin: string; view: 'default' | 'projector' };
 
 export const ROUTE_CHANGE_EVENT = 'allears:routechange';
 export const STUDENT_LIVE_RESUME_KEY = 'allears_student_live_resume';
+
+const KNOWN_ROUTE_SEGMENTS = [
+  'live',
+  'listening',
+  'classroom',
+  'vocabulary',
+  'grammar',
+  'reading',
+  'speaking',
+  'writing',
+];
+
+const COMING_SOON_MODULES = new Set<ComingSoonModuleId>([
+  'vocabulary',
+  'grammar',
+  'reading',
+  'speaking',
+  'writing',
+]);
+
+const KNOWN_ROUTE_REGEX = new RegExp(
+  `^(\\/.*?)?\\/(${KNOWN_ROUTE_SEGMENTS.join('|')})(?:\\/|$)`,
+  'i'
+);
 
 export interface StudentLiveResumeState {
   pin: string;
@@ -27,13 +62,17 @@ export function getAppBasePath(): string {
   // Fallback for relative './' GitHub Pages builds
   if (typeof window !== 'undefined') {
     const pathname = window.location.pathname || '/';
-    const liveIdx = pathname.indexOf('/live');
-    if (liveIdx > 0) {
-      return pathname.slice(0, liveIdx).replace(/\/+$/, '');
+    const match = pathname.match(KNOWN_ROUTE_REGEX);
+    if (match && match[1]) {
+      return match[1].replace(/\/+$/, '');
     }
     if (/\.github\.io$/i.test(window.location.hostname)) {
       const firstSegment = pathname.split('/').filter(Boolean)[0];
-      if (firstSegment && !firstSegment.includes('.')) {
+      if (
+        firstSegment &&
+        !firstSegment.includes('.') &&
+        !KNOWN_ROUTE_SEGMENTS.includes(firstSegment.toLowerCase())
+      ) {
         return `/${firstSegment}`;
       }
     }
@@ -68,9 +107,11 @@ export function parseAppRoute(
   }
 
   const relativePath = stripBasePath(pathname).replace(/\/+$/, '') || '/';
-  const match = relativePath.match(/^\/live(?:\/([^/]+))?$/i);
-  if (match) {
-    const rawPin = match[1] ? decodeURIComponent(match[1]).trim() : '';
+
+  // /live and /live/:pin
+  const liveMatch = relativePath.match(/^\/live(?:\/([^/]+))?$/i);
+  if (liveMatch) {
+    const rawPin = liveMatch[1] ? decodeURIComponent(liveMatch[1]).trim() : '';
     if (rawPin) {
       const view = params.get('view') === 'projector' ? 'projector' : 'default';
       return {
@@ -82,6 +123,32 @@ export function parseAppRoute(
     return { kind: 'live-hub' };
   }
 
+  // /listening
+  if (/^\/listening$/i.test(relativePath)) {
+    return { kind: 'listening' };
+  }
+
+  // /classroom and /classroom/:classId
+  const classroomMatch = relativePath.match(/^\/classroom(?:\/([^/]+))?$/i);
+  if (classroomMatch) {
+    const rawClassId = classroomMatch[1]
+      ? decodeURIComponent(classroomMatch[1]).trim()
+      : '';
+    if (rawClassId) {
+      return { kind: 'classroom-detail', classId: rawClassId };
+    }
+    return { kind: 'classroom' };
+  }
+
+  // /vocabulary, /grammar, /reading, /speaking, /writing
+  const moduleMatch = relativePath.match(/^\/([^/]+)$/i);
+  if (moduleMatch) {
+    const seg = moduleMatch[1].toLowerCase() as ComingSoonModuleId;
+    if (COMING_SOON_MODULES.has(seg)) {
+      return { kind: 'coming-soon', moduleId: seg };
+    }
+  }
+
   return { kind: 'home' };
 }
 
@@ -89,6 +156,18 @@ export function buildAppUrl(route: AppRoute): string {
   const base = getAppBasePath();
   if (route.kind === 'home') {
     return base ? `${base}/` : '/';
+  }
+  if (route.kind === 'listening') {
+    return `${base}/listening`;
+  }
+  if (route.kind === 'classroom') {
+    return `${base}/classroom`;
+  }
+  if (route.kind === 'classroom-detail') {
+    return `${base}/classroom/${encodeURIComponent(route.classId.trim())}`;
+  }
+  if (route.kind === 'coming-soon') {
+    return `${base}/${route.moduleId}`;
   }
   if (route.kind === 'live-hub') {
     return `${base}/live`;

@@ -5,6 +5,8 @@ import { Headphones, Radio, Shield, LogIn, LogOut, User, FileUp, Users } from 'l
 interface NavbarProps {
   currentTab: 'lessons' | 'live' | 'create' | 'reports';
   onSelectTab: (tab: 'lessons' | 'live' | 'create' | 'reports') => void;
+  onGoHome?: () => void;
+  onGoToClassroom?: () => void;
   currentUser: UserAccount;
   onOpenTeacherLogin: () => void;
   onOpenTeacherManagement: () => void;
@@ -19,6 +21,8 @@ interface NavbarProps {
 export const Navbar: React.FC<NavbarProps> = ({
   currentTab,
   onSelectTab,
+  onGoHome,
+  onGoToClassroom,
   currentUser,
   onOpenTeacherLogin,
   onOpenTeacherManagement,
@@ -36,9 +40,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200">
       <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 px-4 sm:px-6 py-3">
-        {/* Zone 1: Brand Wordmark (Single element) */}
+        {/* Zone 1: Brand Wordmark (Returns to LMS Home when provided) */}
         <button
-          onClick={() => onSelectTab('lessons')}
+          onClick={() => (onGoHome ? onGoHome() : onSelectTab('lessons'))}
           className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity cursor-pointer"
         >
           <div className="w-8 h-8 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center shadow-xs">
@@ -51,6 +55,14 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Zone 2: Navigation Links */}
         <nav className="hidden md:flex items-center gap-4 lg:gap-6 text-sm font-medium text-slate-600">
+          {onGoHome && (
+            <button
+              onClick={onGoHome}
+              className="whitespace-nowrap shrink-0 transition-colors cursor-pointer hover:text-slate-900"
+            >
+              Home
+            </button>
+          )}
           <button
             onClick={() => onSelectTab('lessons')}
             className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
@@ -106,6 +118,15 @@ export const Navbar: React.FC<NavbarProps> = ({
           >
             {isTeacher ? 'Analytics' : 'My Reports'}
           </button>
+
+          {onGoToClassroom && (
+            <button
+              onClick={onGoToClassroom}
+              className="whitespace-nowrap shrink-0 transition-colors cursor-pointer hover:text-slate-900"
+            >
+              Classroom
+            </button>
+          )}
         </nav>
 
         {/* Zone 3: Primary Action & Authentication / Role Control */}
